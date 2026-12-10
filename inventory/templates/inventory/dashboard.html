@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grocerly | Kitchen Inventory</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #f8f8f8;
+            color: #171717;
+        }
+
+        .layout {
+            display: flex;
+            min-height: 100vh;
+        }
+
+        .sidebar {
+            width: 230px;
+            background: white;
+            border-right: 1px solid #e5e5e5;
+            padding: 25px 18px;
+        }
+
+        .logo {
+            font-size: 25px;
+            font-weight: bold;
+            margin-bottom: 40px;
+        }
+
+        .logo span {
+            color: #f97316;
+        }
+
+        .nav a {
+            display: block;
+            padding: 12px;
+            margin-bottom: 6px;
+            color: #525252;
+            text-decoration: none;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+
+        .nav a.active,
+        .nav a:hover {
+            background: #fff7ed;
+            color: #ea580c;
+        }
+
+        .main {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .header {
+            background: white;
+            border-bottom: 1px solid #e5e5e5;
+            padding: 20px 30px;
+        }
+
+        .header h1 {
+            font-size: 22px;
+        }
+
+        .content {
+            padding: 25px 30px;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+            margin: 18px 0;
+        }
+
+        .stat-card {
+            background: white;
+            border: 1px solid #e5e5e5;
+            border-radius: 9px;
+            padding: 12px;
+        }
+
+        .stat-card p {
+            color: #737373;
+            font-size: 12px;
+        }
+
+        .stat-card h2 {
+            font-size: 23px;
+            margin: 5px 0;
+        }
+
+        .table-container {
+            background: white;
+            border: 1px solid #e5e5e5;
+            border-radius: 9px;
+            overflow-x: auto;
+        }
+
+        .table-header {
+            padding: 13px;
+            border-bottom: 1px solid #e5e5e5;
+            font-size: 15px;
+            font-weight: bold;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+            text-align: left;
+        }
+
+        th,
+        td {
+            padding: 10px 13px;
+            border-bottom: 1px solid #f0f0f0;
+            white-space: nowrap;
+        }
+
+        th {
+            background: #fafafa;
+            color: #737373;
+            font-size: 10px;
+            text-transform: uppercase;
+        }
+
+        .status {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 20px;
+            font-size: 10px;
+            font-weight: bold;
+        }
+
+        .in-stock {
+            background: #dcfce7;
+            color: #15803d;
+        }
+
+        .low-stock {
+            background: #ffedd5;
+            color: #c2410c;
+        }
+
+        .out-of-stock {
+            background: #fee2e2;
+            color: #b91c1c;
+        }
+
+        .add-product-btn {
+            display: inline-block;
+            padding: 10px 16px;
+            background: #f97316;
+            color: white;
+            text-decoration: none;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: bold;
+        }
+
+        .add-product-btn:hover {
+            background: #ea580c;
+        }
+
+        @media (max-width: 800px) {
+            .sidebar {
+                display: none;
+            }
+
+            .content {
+                padding: 15px;
+            }
+
+            .header {
+                padding: 16px;
+            }
+
+            .stats {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="layout">
+
+        <aside class="sidebar">
+            <div class="logo">Grocerly<span>.</span></div>
+
+            <nav class="nav">
+                <a href="{% url 'dashboard' %}" class="active">⌂ Dashboard</a>
+                <a href="{% url 'dashboard' %}">▦ All Inventory</a>
+                <a href="{% url 'dashboard' %}?status=low">! Low Inventory</a>
+                <a href="{% url 'dashboard' %}?status=out">↻ Restock</a>
+                <a href="{% url 'shopping_list' %}">☷ Grocery Catalogue</a>
+                <a href="{% url 'my_shopping_list' %}">☷ Shopping List</a>
+            </nav>
+        </aside>
+
+        <main class="main">
+
+            <header class="header">
+                <h1>Dashboard</h1>
+            </header>
+
+            <section class="content">
+
+                <!-- Success messages -->
+                {% if messages %}
+                {% for message in messages %}
+                <div style="
+                            background:#dcfce7;
+                            color:#166534;
+                            padding:12px 16px;
+                            border-radius:6px;
+                            margin-bottom:18px;
+                            font-size:13px;
+                        ">
+                    {{ message }}
+                </div>
+                {% endfor %}
+                {% endif %}
+
+                <!-- Kitchen Overview -->
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px;">
+                    <h3>Kitchen Overview</h3>
+
+                    <a href="{% url 'add_product' %}" class="add-product-btn">
+                        + Add Product
+                    </a>
+                </div>
+
+                <!-- Product count -->
+                <div style="font-size:13px; color:#777; margin-bottom:15px;">
+                    Showing {{ items|length }} products
+
+                    {% if search_query or selected_category %}
+                    (filtered results)
+                    {% else %}
+                    out of {{ total_products }} total products
+                    {% endif %}
+                </div>
+
+                <!-- Dashboard statistics -->
+                <div class="stats">
+
+                    <div class="stat-card">
+                        <p>Total Products</p>
+                        <h2>{{ total_products }}</h2>
+                        <p>Products in inventory</p>
+                    </div>
+
+                    <div class="stat-card">
+                        <p>In Stock</p>
+                        <h2>{{ in_stock }}</h2>
+                        <p>Available products</p>
+                    </div>
+
+                    <div class="stat-card">
+                        <p>Low Stock</p>
+                        <h2>{{ low_stock }}</h2>
+                        <p>Running low</p>
+                    </div>
+
+                    <div class="stat-card">
+                        <p>Out of Stock</p>
+                        <h2>{{ out_of_stock }}</h2>
+                        <p>Unavailable products</p>
+                    </div>
+
+                </div>
+                <!-- Inventory table -->
+                <div class="table-container">
+
+                    <div class="table-header"
+                        style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+
+                        <span>Kitchen Inventory</span>
+
+                        <!-- Search and category filter -->
+                        <form method="GET" action="{% url 'dashboard' %}"
+                            style="display:flex; gap:8px; flex-wrap:wrap;">
+
+                            <input type="text" name="search" placeholder="Search products..." value="{{ search_query }}"
+                                style="padding:8px 10px; border:1px solid #ddd; border-radius:6px; font-size:12px;">
+
+                            <select name="category" style="padding:8px 10px; border:1px solid #ddd; border-radius:6px;">
+
+                                <option value="">All Categories</option>
+
+                                {% for category in categories %}
+                                {% if selected_category == category.id|stringformat:"s" %}
+                                <option value="{{ category.id }}" selected>
+                                    {{ category.name }}
+                                </option>
+                                {% else %}
+                                <option value="{{ category.id }}">
+                                    {{ category.name }}
+                                </option>
+                                {% endif %}
+                                {% endfor %}
+
+                            </select>
+
+                            <button type="submit"
+                                style="padding:8px 12px; background:#f97316; color:white; border:0; border-radius:6px; cursor:pointer;">
+                                Filter
+                            </button>
+
+                            {% if search_query or selected_category %}
+                            <a href="{% url 'dashboard' %}"
+                                style="padding:8px 12px; background:#eee; color:#333; border-radius:6px; text-decoration:none; font-size:12px;">
+                                Clear
+                            </a>
+                            {% endif %}
+
+                        </form>
+
+                    </div>
+
+                    <table>
+
+                        <thead>
+                            <tr>
+                                <th>Product</th>
+                                <th>Category</th>
+                                <th>Quantity</th>
+                                <th>Status</th>
+                                <th>Expiry Date</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            {% for item in items %}
+
+                            <tr>
+                                <td>{{ item.name }}</td>
+                                <td>{{ item.category.name }}</td>
+                                <td>{{ item.quantity }} {{ item.get_unit_display }}</td>
+
+                                <td>
+                                    {% if item.status == "In Stock" %}
+                                    <span class="status in-stock">In Stock</span>
+                                    {% elif item.status == "Low Stock" %}
+                                    <span class="status low-stock">Low Stock</span>
+                                    {% else %}
+                                    <span class="status out-of-stock">Out of Stock</span>
+                                    {% endif %}
+                                </td>
+
+                                <td>{{ item.expiry_date|default:"—" }}</td>
+
+                                <td>
+                                    <div style="display:flex; align-items:center; gap:8px;">
+
+                                        <a href="{% url 'edit_product' item.id %}"
+                                            style="background:#ffedd5; color:#c2410c; padding:6px 10px; border-radius:5px; text-decoration:none; white-space:nowrap;">
+                                            Edit
+                                        </a>
+
+                                        <form method="POST" action="{% url 'delete_product' item.id %}"
+                                            style="margin:0;">
+                                            {% csrf_token %}
+
+                                            <button type="submit"
+                                                onclick="return confirm('Are you sure you want to delete this product?')"
+                                                style="background:#fee2e2; color:#b91c1c; border:0; padding:6px 10px; border-radius:5px; cursor:pointer; white-space:nowrap;">
+                                                Delete
+                                            </button>
+                                        </form>
+
+                                    </div>
+                                </td>
+                            </tr>
+
+                            {% empty %}
+
+                            <tr>
+                                <td colspan="6">No inventory items found.</td>
+                            </tr>
+
+                            {% endfor %}
+
+                        </tbody>
+
+                    </table>
+
+                    <!-- Pagination -->
+                    {% if page_obj.has_other_pages %}
+
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin:20px 13px;">
+
+                        <span style="font-size:13px; color:#666;">
+                            Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
+                        </span>
+
+                        <div style="display:flex; gap:8px;">
+
+                            {% if page_obj.has_previous %}
+                            <a href="?{% if search_query %}search={{ search_query|urlencode }}&{% endif %}{% if selected_category %}category={{ selected_category }}&{% endif %}{% if request.GET.status %}status={{ request.GET.status }}&{% endif %}page={{ page_obj.previous_page_number }}"
+                                style="padding:8px 14px; background:#fff; border:1px solid #ddd; border-radius:6px; text-decoration:none; color:#333;">
+                                Previous
+                            </a>
+                            {% endif %}
+
+                            {% if page_obj.has_next %}
+                            <a href="?{% if search_query %}search={{ search_query|urlencode }}&{% endif %}{% if selected_category %}category={{ selected_category }}&{% endif %}{% if request.GET.status %}status={{ request.GET.status }}&{% endif %}page={{ page_obj.next_page_number }}"
+                                style="padding:8px 14px; background:#f97316; border-radius:6px; text-decoration:none; color:white;">
+                                Next
+                            </a>
+                            {% endif %}
+
+                        </div>
+                    </div>
+
+                    {% endif %}
+
+                </div>
+
+            </section>
+
+        </main>
+
+    </div>
+
+</body>
+
+</html>
