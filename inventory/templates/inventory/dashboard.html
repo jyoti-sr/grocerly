@@ -174,8 +174,32 @@
         }
 
         @media (max-width: 800px) {
+            .layout {
+                flex-direction: column;
+            }
+
             .sidebar {
-                display: none;
+                display: block;
+                width: 100%;
+                padding: 15px;
+                border-right: none;
+                border-bottom: 1px solid #e5e5e5;
+            }
+
+            .logo {
+                margin-bottom: 12px;
+            }
+
+            .nav {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 5px;
+            }
+
+            .nav a {
+                display: inline-block;
+                margin-bottom: 0;
+                padding: 10px;
             }
 
             .content {
