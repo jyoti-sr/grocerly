@@ -131,6 +131,7 @@ EMAIL_HOST_USER = os.environ.get("SMTP_USERNAME", "")
 EMAIL_HOST_PASSWORD = os.environ.get("SMTP_KEY", "")
 EMAIL_USE_TLS = os.environ.get("SMTP_USE_TLS", "True") == "True"
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "srguptajyoti@gmail.com")
+EMAIL_TIMEOUT = 15
 
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard"
