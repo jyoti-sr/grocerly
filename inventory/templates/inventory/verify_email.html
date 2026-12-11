@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify email | Grocerly</title>
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f8f8f8;
+            color: #222
+        }
+
+        .card {
+            max-width: 430px;
+            margin: 70px auto;
+            background: #fff;
+            border: 1px solid #eee;
+            border-radius: 10px;
+            padding: 28px
+        }
+
+        h1 {
+            margin: 0 0 8px
+        }
+
+        p {
+            color: #777;
+            font-size: 14px
+        }
+
+        form {
+            display: grid;
+            gap: 14px;
+            margin-top: 22px
+        }
+
+        label {
+            display: block;
+            font-size: 13px;
+            margin-bottom: 6px;
+            color: #555
+        }
+
+        input {
+            box-sizing: border-box;
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 14px
+        }
+
+        button {
+            background: #f97316;
+            color: #fff;
+            border: 0;
+            border-radius: 6px;
+            padding: 11px;
+            cursor: pointer;
+            font-size: 14px
+        }
+
+        .errorlist {
+            color: #b91c1c;
+            margin: 5px 0 0;
+            padding-left: 18px;
+            font-size: 13px
+        }
+
+        .message {
+            background: #dcfce7;
+            color: #166534;
+            padding: 10px;
+            border-radius: 6px
+        }
+
+        a {
+            color: #ea580c
+        }
+    </style>
+</head>
+
+<body>
+    <main class="card">
+        <h1>Verify your email</h1>
+        <p>Copy the six-digit code from your verification email and enter it below.</p>
+        {% for message in messages %}<div class="message">{{ message }}</div>{% endfor %}
+        <form method="POST">{% csrf_token %}{{ form.non_field_errors }}
+            <div>
+                <label for="{{ form.code.id_for_label }}">Verification code</label>
+                {{ form.code }}
+                {{ form.code.errors}}
+            </div>
+            <button type="submit">Verify email</button>
+        </form>
+        <p><a href="{% url 'register' %}">Register again</a></p>
+    </main>
+</body>
+
+</html>

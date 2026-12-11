@@ -1,13 +1,39 @@
 
-from django.core.paginator import Paginator
-from django.shortcuts import redirect, render
+import secrets
+import uuid
+from datetime import timedelta
 
-from .forms import InventoryItemForm, ShoppingListItemForm, GroceryProductForm
-from .models import Category, InventoryItem, ShoppingListItem, GroceryProduct
+from django.conf import settings
 from django.contrib import messages
-from django.db.models import F
+from django.contrib.auth import get_user_model, login, logout
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import AuthenticationForm
+from django.core.mail import send_mail
+from django.core.paginator import Paginator
+from django.db.models import F, Sum
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+
+from .forms import (
+    ExpenseForm,
+    GroceryProductForm,
+    InventoryItemForm,
+    RegisterForm,
+    SetPasswordForm,
+    ShoppingListItemForm,
+    VerifyCodeForm,
+)
+from .models import (
+    Category,
+    EmailVerification,
+    Expense,
+    GroceryProduct,
+    InventoryItem,
+    ShoppingListItem,
+)
 
 
+@login_required
 def dashboard(request):
     search_query = request.GET.get("search", "")
     category_id = request.GET.get("category", "")
@@ -65,6 +91,7 @@ def dashboard(request):
     return render(request, "inventory/dashboard.html", context)
 
 
+@login_required
 def add_product(request):
     if request.method == "POST":
         form = InventoryItemForm(request.POST)
@@ -79,6 +106,7 @@ def add_product(request):
     return render(request, "inventory/add_product.html", {"form": form})
 
 
+@login_required
 def delete_product(request, product_id):
     if request.method == "POST":
         item = InventoryItem.objects.get(id=product_id)
@@ -88,6 +116,7 @@ def delete_product(request, product_id):
 
 
 
+@login_required
 def edit_product(request, product_id):
     item = InventoryItem.objects.get(id=product_id)
 
@@ -108,6 +137,7 @@ def edit_product(request, product_id):
     )
 
 
+@login_required
 def shopping_list(request):
     # Add selected catalogue products to the shopping list
     if request.method == "POST" and "add_selected" in request.POST:
@@ -168,17 +198,6 @@ def shopping_list(request):
         messages.success(request, "Item removed from shopping list!")
         return redirect("shopping_list")
 
-    # Add a new item
-    if request.method == "POST":
-        form = ShoppingListItemForm(request.POST)
-
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Item added to shopping list!")
-            return redirect("shopping_list")
-    else:
-        form = ShoppingListItemForm()
-
     status_filter = request.GET.get("status", "all")
     shopping_items = ShoppingListItem.objects.all()
 
@@ -201,7 +220,6 @@ def shopping_list(request):
         request,
         "inventory/grocery_catalogue.html",
         {
-            "form": form,
             "shopping_items": shopping_items,
             "status_filter": status_filter,
             "grocery_products": grocery_products,
@@ -209,10 +227,10 @@ def shopping_list(request):
         }
     )
 
+@login_required
 def add_grocery_product(request):
     if request.method == "POST":
         form = GroceryProductForm(request.POST)
-
         if form.is_valid():
             form.save()
             messages.success(
@@ -230,6 +248,7 @@ def add_grocery_product(request):
     )
 
 
+@login_required
 def edit_grocery_product(request, product_id):
     product = GroceryProduct.objects.get(id=product_id)
 
@@ -256,6 +275,7 @@ def edit_grocery_product(request, product_id):
     )
 
 
+@login_required
 def delete_grocery_product(request, product_id):
     product = GroceryProduct.objects.get(id=product_id)
 
@@ -270,6 +290,7 @@ def delete_grocery_product(request, product_id):
 
 
 
+@login_required
 def my_shopping_list(request):
     # Mark an item as complete or undo completion
     if request.method == "POST" and "complete_id" in request.POST:
@@ -289,13 +310,216 @@ def my_shopping_list(request):
         messages.success(request, "Item removed from shopping list!")
         return redirect("my_shopping_list")
 
+    # Add an item directly from My Shopping List.
+    if request.method == "POST":
+        form = ShoppingListItemForm(request.POST)
+
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Item added to shopping list!")
+            return redirect("my_shopping_list")
+    else:
+        form = ShoppingListItemForm()
+
     shopping_items = ShoppingListItem.objects.all()
 
     return render(
         request,
         "inventory/my_shopping_list.html",
         {
+            "form": form,
             "shopping_items": shopping_items,
         }
     )
+
+
+@login_required
+def expense_calculator(request):
+    if request.method == "POST":
+        form = ExpenseForm(request.POST)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Expense saved successfully!")
+            return redirect("expense_calculator")
+    else:
+        form = ExpenseForm()
+
+    selected_month = request.GET.get("month", "")
+    show_expenses = request.GET.get("show") == "1" or bool(selected_month)
+    expenses = Expense.objects.none()
+
+    if show_expenses:
+        expenses = Expense.objects.all()
+        if selected_month:
+            try:
+                year, month = (int(part) for part in selected_month.split("-"))
+                expenses = expenses.filter(date__year=year, date__month=month)
+            except (TypeError, ValueError):
+                selected_month = ""
+
+    total_amount = expenses.aggregate(total=Sum("amount"))["total"] if show_expenses else 0
+
+    return render(
+        request,
+        "inventory/expense_calculator.html",
+        {
+            "form": form,
+            "expenses": expenses,
+            "selected_month": selected_month,
+            "show_expenses": show_expenses,
+            "total_amount": total_amount,
+        },
+    )
+
+
+@login_required
+def edit_expense(request, expense_id):
+    expense = get_object_or_404(Expense, id=expense_id)
+
+    if request.method == "POST":
+        form = ExpenseForm(request.POST, instance=expense)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Expense updated successfully!")
+            return redirect("expense_calculator")
+    else:
+        form = ExpenseForm(instance=expense)
+
+    return render(
+        request,
+        "inventory/edit_expense.html",
+        {"form": form, "expense": expense},
+    )
+
+
+def _send_verification_email(request, verification):
+    send_mail(
+        "Verify your Grocerly account",
+        (
+            f"Your verification code is: {verification.code}\n\n"
+            "Enter this code on the Grocerly verification page.\n\n"
+            "This code expires in 24 hours."
+        ),
+        settings.DEFAULT_FROM_EMAIL,
+        [verification.user.email],
+        fail_silently=False,
+    )
+
+
+def register(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+
+    if request.method == "POST":
+        form = RegisterForm(request.POST)
+        if form.is_valid():
+            email = form.cleaned_data["email"].lower()
+            User = get_user_model()
+            user = User.objects.filter(email__iexact=email).first()
+
+            if user and user.is_active:
+                form.add_error("email", "An account with this email already exists.")
+            else:
+                if user is None:
+                    user = User.objects.create_user(
+                        username=email,
+                        email=email,
+                        is_active=False,
+                    )
+                    user.set_unusable_password()
+                    user.save(update_fields=["password"])
+                else:
+                    user.username = email
+                    user.email = email
+                    user.set_unusable_password()
+                    user.is_active = False
+                    user.save()
+
+                verification, _ = EmailVerification.objects.update_or_create(
+                    user=user,
+                    defaults={
+                        "token": uuid.uuid4(),
+                        "code": f"{secrets.randbelow(1_000_000):06d}",
+                        "expires_at": timezone.now() + timedelta(hours=24),
+                    },
+                )
+
+                _send_verification_email(request, verification)
+                request.session["verification_email"] = email
+                messages.success(request, "Check your email for a verification code.")
+                return redirect("verify_email_code")
+    else:
+        form = RegisterForm()
+
+    return render(request, "inventory/register.html", {"form": form})
+
+
+def _confirm_verified_email(verification):
+    if verification.expires_at < timezone.now():
+        return False
+    user = verification.user
+    verification.delete()
+    return user
+
+
+def verify_email_code(request):
+    email = request.session.get("verification_email")
+    if not email:
+        messages.error(request, "Start registration again to receive a verification code.")
+        return redirect("register")
+
+    if request.method == "POST":
+        form = VerifyCodeForm(request.POST)
+        if form.is_valid():
+            verification = EmailVerification.objects.filter(
+                user__email__iexact=email,
+                code=form.cleaned_data["code"],
+            ).select_related("user").first()
+            user = _confirm_verified_email(verification) if verification else False
+            if user:
+                request.session["verified_registration_user_id"] = user.id
+                messages.success(request, "Email verified. Create a password to finish your account.")
+                return redirect("set_password")
+            form.add_error("code", "This code is invalid or has expired.")
+    else:
+        form = VerifyCodeForm()
+    return render(request, "inventory/verify_email.html", {"form": form})
+
+
+def set_password(request):
+    user_id = request.session.get("verified_registration_user_id")
+    User = get_user_model()
+    user = User.objects.filter(id=user_id, is_active=False).first()
+    if user is None:
+        messages.error(request, "Verify your email before creating a password.")
+        return redirect("register")
+
+    if request.method == "POST":
+        form = SetPasswordForm(request.POST)
+        if form.is_valid():
+            user.set_password(form.cleaned_data["password"])
+            user.is_active = True
+            user.save(update_fields=["password", "is_active"])
+            request.session.pop("verified_registration_user_id", None)
+            request.session.pop("verification_email", None)
+            messages.success(request, "Account created. You can now log in.")
+            return redirect("login")
+    else:
+        form = SetPasswordForm()
+    return render(request, "inventory/set_password.html", {"form": form})
+
+
+def login_view(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+    form = AuthenticationForm(request, data=request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        login(request, form.get_user())
+        return redirect(request.GET.get("next") or "dashboard")
+    return render(request, "inventory/login.html", {"form": form})
+
+
+def logout_view(request):
+    logout(request)
+    return redirect("login")
 

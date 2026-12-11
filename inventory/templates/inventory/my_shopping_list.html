@@ -59,12 +59,12 @@
 
         .main {
             flex: 1;
-            padding: 30px;
+            padding: 20px;
             min-width: 0;
         }
 
         .header {
-            margin-bottom: 30px;
+            margin-bottom: 16px;
         }
 
         .header h1 {
@@ -80,7 +80,7 @@
 
         .content-card {
             background: white;
-            padding: 25px;
+            padding: 16px;
             border-radius: 9px;
             border: 1px solid #eee;
         }
@@ -88,6 +88,31 @@
         .content-card h2 {
             font-size: 18px;
             margin-top: 0;
+        }
+
+        .add-item-form {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+
+        .add-item-form input,
+        .add-item-form select {
+            padding: 7px 8px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 13px;
+        }
+
+        .add-item-form button {
+            background: #f97316;
+            color: white;
+            border: 0;
+            padding: 7px 12px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 13px;
         }
 
         .empty-message {
@@ -103,9 +128,16 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            gap: 15px;
-            padding: 16px 0;
+            gap: 8px;
+            min-width: 0;
+            padding: 6px 0;
             border-bottom: 1px solid #eee;
+        }
+
+        /* Keep one compact item per row for easy scanning. */
+        .shopping-items {
+            display: grid;
+            grid-template-columns: 1fr;
         }
 
         .item-name {
@@ -121,14 +153,16 @@
         .item-actions {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 4px;
+            flex-shrink: 0;
         }
 
         .item-actions button {
             border: 0;
-            padding: 8px 12px;
+            padding: 5px 8px;
             border-radius: 5px;
             cursor: pointer;
+            font-size: 12px;
         }
 
         .complete-button {
@@ -180,7 +214,9 @@
             .shopping-item {
                 align-items: flex-start;
                 flex-direction: column;
+                padding: 9px 0;
             }
+
         }
     </style>
 </head>
@@ -198,6 +234,8 @@
                 <a href="{% url 'dashboard' %}?status=out">↻ Restock</a>
                 <a href="{% url 'shopping_list' %}">☷ Grocery Catalogue</a>
                 <a href="{% url 'my_shopping_list' %}" class="active">My Shopping List</a>
+                <a href="{% url 'expense_calculator' %}">💷 Expense Calculator</a>
+                <a href="{% url 'logout' %}">Log out</a>
             </nav>
         </aside>
 
@@ -218,6 +256,14 @@
                     </a>
                 </div>
 
+                <form method="POST" class="add-item-form">
+                    {% csrf_token %}
+                    {{ form.name }}
+                    {{ form.quantity }}
+                    {{ form.unit }}
+                    <button type="submit">+ Add Item</button>
+                </form>
+
                 {% if messages %}
                 {% for message in messages %}
                 <div style="background:#fff1e6; color:#c2410c; padding:12px; border-radius:6px; margin-bottom:15px;">
@@ -227,10 +273,11 @@
                 {% endif %}
 
 
+                <div class="shopping-items">
                 {% for item in shopping_items %}
                 <div class="shopping-item">
-                    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-                        <span style="width:180px; flex-shrink:0; font-size:13px;
+                    <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                        <span style="flex:0 0 180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px;
             {% if item.is_completed %}text-decoration:line-through; color:#999;{% endif %}">
                             {{ item.name }}
                         </span>
@@ -270,6 +317,7 @@
                     Your shopping list is currently empty.
                 </p>
                 {% endfor %}
+                </div>
             </section>
 
         </main>

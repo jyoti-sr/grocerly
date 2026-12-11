@@ -1,6 +1,6 @@
 
 from django.contrib import admin
-from .models import Category, InventoryItem, ShoppingListItem, GroceryProduct
+from .models import Category, Expense, InventoryItem, ShoppingListItem, GroceryProduct
 
 
 @admin.register(Category)
@@ -56,3 +56,10 @@ class GroceryProductAdmin(admin.ModelAdmin):
     list_filter = ("category", "is_active")
     search_fields = ("name",)
     list_per_page = 50
+
+
+@admin.register(Expense)
+class ExpenseAdmin(admin.ModelAdmin):
+    list_display = ("date", "shop_name", "amount")
+    list_filter = ("date",)
+    search_fields = ("shop_name",)

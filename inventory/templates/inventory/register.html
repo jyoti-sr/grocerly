@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Register | Grocerly</title>
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f8f8f8;
+            color: #222
+        }
+
+        .card {
+            max-width: 430px;
+            margin: 70px auto;
+            background: #fff;
+            border: 1px solid #eee;
+            border-radius: 10px;
+            padding: 28px
+        }
+
+        h1 {
+            margin: 0 0 8px
+        }
+
+        p {
+            color: #777;
+            font-size: 14px
+        }
+
+        form {
+            display: grid;
+            gap: 14px;
+            margin-top: 22px
+        }
+
+        label {
+            display: block;
+            font-size: 13px;
+            margin-bottom: 6px;
+            color: #555
+        }
+
+        input {
+            box-sizing: border-box;
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 14px
+        }
+
+        button {
+            background: #f97316;
+            color: #fff;
+            border: 0;
+            border-radius: 6px;
+            padding: 11px;
+            cursor: pointer;
+            font-size: 14px
+        }
+
+        .errorlist {
+            color: #b91c1c;
+            margin: 5px 0 0;
+            padding-left: 18px;
+            font-size: 13px
+        }
+
+        a {
+            color: #ea580c
+        }
+    </style>
+</head>
+
+<body>
+    <main class="card">
+        <h1>Create your account</h1>
+        <p>Enter your email to receive a verification code.</p>
+        <form method="POST">{% csrf_token %}{{ form.non_field_errors }}
+            <div>
+                <label for="{{ form.email.id_for_label }}">Email</label>
+                {{ form.email }}
+                {{ form.email.errors }}
+            </div>
+            <button type="submit">Send verification code</button>
+        </form>
+        <p>Already verified? <a href="{% url 'login' %}">Log in</a></p>
+    </main>
+</body>
+
+</html>
