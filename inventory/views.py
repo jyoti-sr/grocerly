@@ -3,6 +3,7 @@ import logging
 import secrets
 import uuid
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
 from django.contrib import messages
@@ -30,10 +31,27 @@ from .models import (
     Expense,
     GroceryProduct,
     InventoryItem,
+    ItemPrice,
     ShoppingListItem,
 )
 
 logger = logging.getLogger(__name__)
+
+SHOPPING_UNIT_CHOICES = [
+    ("pcs", "Pieces"),
+    ("kg", "Kilograms"),
+    ("g", "Grams"),
+    ("grams", "Grams"),
+    ("l", "Litres"),
+    ("litres", "Litres"),
+    ("ml", "Millilitres"),
+    ("packet", "Packets"),
+    ("packets", "Packets"),
+    ("packs", "Packs"),
+    ("bottle", "Bottles"),
+    ("bottles", "Bottles"),
+    ("box", "Boxes"),
+]
 
 
 def _mask_email(email):
@@ -321,6 +339,59 @@ def my_shopping_list(request):
         messages.success(request, "Item removed from shopping list!")
         return redirect("my_shopping_list")
 
+    # Save unit prices entered in the right-hand price calculator.
+    if request.method == "POST" and "save_prices" in request.POST:
+        saved_count = 0
+        quantity_updated_count = 0
+        valid_units = {value for value, _ in SHOPPING_UNIT_CHOICES}
+        invalid_count = 0
+        for item in ShoppingListItem.objects.all():
+            raw_price = request.POST.get(f"price_{item.id}", "").strip()
+            raw_quantity = request.POST.get(f"quantity_{item.id}", "").strip()
+            unit = request.POST.get(f"unit_{item.id}", "").strip()
+            try:
+                quantity = Decimal(raw_quantity)
+                if quantity < 0:
+                    raise InvalidOperation
+            except InvalidOperation:
+                invalid_count += 1
+                continue
+
+            changed_fields = []
+            if item.quantity != quantity:
+                item.quantity = quantity
+                changed_fields.append("quantity")
+            if unit in valid_units and item.unit != unit:
+                item.unit = unit
+                changed_fields.append("unit")
+            if changed_fields:
+                item.save(update_fields=changed_fields)
+                quantity_updated_count += 1
+
+            if not raw_price:
+                continue
+            try:
+                unit_price = Decimal(raw_price)
+                if unit_price < 0:
+                    raise InvalidOperation
+            except InvalidOperation:
+                invalid_count += 1
+                continue
+
+            ItemPrice.objects.update_or_create(
+                normalized_name=item.name.strip().casefold(),
+                defaults={"name": item.name.strip(), "unit_price": unit_price},
+            )
+            saved_count += 1
+
+        if saved_count:
+            messages.success(request, f"Saved {saved_count} item price(s).")
+        if quantity_updated_count:
+            messages.success(request, f"Updated {quantity_updated_count} item quantity(s).")
+        if invalid_count:
+            messages.error(request, "Some prices were invalid and were not saved.")
+        return redirect("my_shopping_list")
+
     # Add an item directly from My Shopping List.
     if request.method == "POST":
         form = ShoppingListItemForm(request.POST)
@@ -333,6 +404,12 @@ def my_shopping_list(request):
         form = ShoppingListItemForm()
 
     shopping_items = ShoppingListItem.objects.all()
+    saved_prices = {
+        price.normalized_name: price.unit_price
+        for price in ItemPrice.objects.all()
+    }
+    for item in shopping_items:
+        item.saved_unit_price = saved_prices.get(item.name.strip().casefold())
 
     return render(
         request,
@@ -340,6 +417,7 @@ def my_shopping_list(request):
         {
             "form": form,
             "shopping_items": shopping_items,
+            "unit_choices": SHOPPING_UNIT_CHOICES,
         }
     )
 

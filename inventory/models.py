@@ -123,3 +123,16 @@ class EmailVerification(models.Model):
     def __str__(self):
         return f"Verification for {self.user.email}"
 
+
+class ItemPrice(models.Model):
+    name = models.CharField(max_length=150)
+    normalized_name = models.CharField(max_length=150, unique=True)
+    unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} - {self.unit_price}"
+

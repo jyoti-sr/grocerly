@@ -90,6 +90,68 @@
             margin-top: 0;
         }
 
+        .shopping-page-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
+            gap: 18px;
+            align-items: start;
+        }
+
+        .price-calculator table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        .price-calculator th,
+        .price-calculator td {
+            padding: 8px 4px;
+            border-bottom: 1px solid #eee;
+            text-align: left;
+        }
+
+        .price-calculator th {
+            color: #777;
+            font-size: 11px;
+            text-transform: uppercase;
+        }
+
+        .price-input {
+            width: 74px;
+            padding: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 13px;
+        }
+
+        .unit-select {
+            max-width: 82px;
+            padding: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+
+        .calculator-total {
+            display: flex;
+            justify-content: space-between;
+            padding-top: 12px;
+            margin-top: 4px;
+            font-weight: bold;
+            font-size: 16px;
+        }
+
+        .save-prices-button {
+            width: 100%;
+            margin-top: 14px;
+            border: 0;
+            padding: 9px;
+            border-radius: 5px;
+            background: #f97316;
+            color: white;
+            cursor: pointer;
+        }
+
         .add-item-form {
             display: flex;
             gap: 8px;
@@ -217,6 +279,10 @@
                 padding: 9px 0;
             }
 
+            .shopping-page-grid {
+                grid-template-columns: 1fr;
+            }
+
         }
     </style>
 </head>
@@ -246,6 +312,7 @@
                 <p>Keep track of the products you need to buy.</p>
             </header>
 
+            <div class="shopping-page-grid">
             <section class="content-card">
                 <div
                     style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:15px;">
@@ -320,8 +387,58 @@
                 </div>
             </section>
 
+            <aside class="content-card price-calculator">
+                <h2>Price Calculator</h2>
+                <p style="font-size:13px; color:#777; margin-top:-8px;">Enter the unit price for each item.</p>
+                <form method="POST">
+                    {% csrf_token %}
+                    {% if shopping_items %}
+                    <table>
+                        <thead>
+                            <tr><th>Item</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Subtotal</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for item in shopping_items %}
+                            <tr class="price-row">
+                                <td>{{ item.name }}</td>
+                                <td><input class="price-input quantity-input" type="number" min="0" step="0.01" name="quantity_{{ item.id }}" value="{{ item.quantity }}" aria-label="Quantity for {{ item.name }}"></td>
+                                <td><select class="unit-select" name="unit_{{ item.id }}" aria-label="Unit for {{ item.name }}">{% for value, label in unit_choices %}<option value="{{ value }}" {% if item.unit == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
+                                <td><input class="price-input" type="number" min="0" step="0.01" name="price_{{ item.id }}" value="{{ item.saved_unit_price|default_if_none:'' }}" aria-label="Unit price for {{ item.name }}"></td>
+                                <td class="line-total">€0.00</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    <div class="calculator-total"><span>Total</span><span id="shopping-total">€0.00</span></div>
+                    <button class="save-prices-button" type="submit" name="save_prices" value="1">Save prices</button>
+                    {% else %}
+                    <p style="font-size:13px; color:#777;">Add shopping-list items to calculate a total.</p>
+                    {% endif %}
+                </form>
+            </aside>
+            </div>
+
         </main>
     </div>
+    <script>
+        function updateShoppingTotal() {
+            let total = 0;
+            document.querySelectorAll('.price-row').forEach((row) => {
+                const quantity = Number(row.querySelector('.quantity-input').value) || 0;
+                const price = Number(row.querySelector('.price-input').value) || 0;
+                const lineTotal = quantity * price;
+                row.querySelector('.line-total').textContent = `€${lineTotal.toFixed(2)}`;
+                total += lineTotal;
+            });
+            const totalElement = document.getElementById('shopping-total');
+            if (totalElement) totalElement.textContent = `€${total.toFixed(2)}`;
+        }
+
+        document.querySelectorAll('.price-input').forEach((input) => {
+            input.addEventListener('input', updateShoppingTotal);
+        });
+        updateShoppingTotal();
+    </script>
 </body>
 
 </html>
