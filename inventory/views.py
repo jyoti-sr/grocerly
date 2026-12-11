@@ -2,7 +2,7 @@
 import logging
 import secrets
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
@@ -339,21 +339,123 @@ def my_shopping_list(request):
         messages.success(request, "Item removed from shopping list!")
         return redirect("my_shopping_list")
 
+    if request.method == "POST" and "clear_shopping_list" in request.POST:
+        deleted_count, _ = ShoppingListItem.objects.all().delete()
+        messages.success(request, f"Cleared {deleted_count} shopping-list item(s).")
+        return redirect("my_shopping_list")
+
+    if request.method == "POST" and "toggle_calculator_id" in request.POST:
+        item = get_object_or_404(
+            ShoppingListItem, id=request.POST.get("toggle_calculator_id")
+        )
+        item.in_calculator = "calculator_selected" in request.POST
+        item.save(update_fields=["in_calculator"])
+        return redirect("my_shopping_list")
+
+    if request.method == "POST" and "clear_calculator" in request.POST:
+        ShoppingListItem.objects.filter(in_calculator=True).update(in_calculator=False)
+        messages.success(request, "Calculator cleared. Your shopping list is unchanged.")
+        return redirect("my_shopping_list")
+
+    if request.method == "POST" and "save_as_bill" in request.POST:
+        added_count = 0
+        catalogue_added_count = 0
+        invalid_count = 0
+        valid_units = {value for value, _ in SHOPPING_UNIT_CHOICES}
+        for item in ShoppingListItem.objects.filter(in_calculator=True):
+            category_id = request.POST.get(f"category_{item.id}", "").strip()
+            category = Category.objects.filter(id=category_id).first() if category_id else item.category
+            if category is None:
+                category = Category.objects.filter(name__iexact="Other").first()
+                if category is None:
+                    category = Category.objects.create(name="Other")
+            raw_quantity = request.POST.get(f"quantity_{item.id}", "").strip()
+            unit = request.POST.get(f"unit_{item.id}", "").strip()
+            raw_expiry_date = request.POST.get(f"expiry_date_{item.id}", "").strip()
+            try:
+                quantity = Decimal(raw_quantity)
+                if quantity < 0:
+                    raise InvalidOperation
+                expiry_date = (
+                    date.fromisoformat(raw_expiry_date)
+                    if raw_expiry_date else item.expiry_date or date.today()
+                )
+            except (InvalidOperation, ValueError):
+                invalid_count += 1
+                continue
+
+            if unit not in valid_units:
+                invalid_count += 1
+                continue
+
+            inventory_item = InventoryItem.objects.filter(
+                name__iexact=item.name
+            ).order_by("id").first()
+            if inventory_item:
+                inventory_item.quantity += quantity
+                inventory_item.unit = unit
+                if inventory_item.category.name.lower() == "other":
+                    inventory_item.category = category
+                if expiry_date:
+                    inventory_item.expiry_date = expiry_date
+                inventory_item.save(
+                    update_fields=["quantity", "unit", "category", "expiry_date"]
+                )
+            else:
+                InventoryItem.objects.create(
+                    name=item.name,
+                    category=category,
+                    quantity=quantity,
+                    unit=unit,
+                    expiry_date=expiry_date,
+                )
+
+            if not GroceryProduct.objects.filter(name__iexact=item.name).exists():
+                GroceryProduct.objects.create(
+                    name=item.name,
+                    category=category,
+                    default_unit=unit,
+                )
+                catalogue_added_count += 1
+            added_count += 1
+
+        if added_count:
+            messages.success(request, f"Saved {added_count} item(s) to inventory.")
+        if catalogue_added_count:
+            messages.success(
+                request,
+                f"Added {catalogue_added_count} new item(s) to the Grocery Catalogue."
+            )
+        if invalid_count:
+            messages.error(request, "Some items were skipped because their quantity, unit, or expiry date was invalid.")
+        return redirect("my_shopping_list")
+
+    if request.method == "POST" and "delete_calculator_id" in request.POST:
+        item = get_object_or_404(
+            ShoppingListItem, id=request.POST.get("delete_calculator_id")
+        )
+        item.delete()
+        messages.success(request, "Item removed from shopping list!")
+        return redirect("my_shopping_list")
+
     # Save unit prices entered in the right-hand price calculator.
     if request.method == "POST" and "save_prices" in request.POST:
         saved_count = 0
         quantity_updated_count = 0
         valid_units = {value for value, _ in SHOPPING_UNIT_CHOICES}
         invalid_count = 0
-        for item in ShoppingListItem.objects.all():
+        for item in ShoppingListItem.objects.filter(in_calculator=True):
             raw_price = request.POST.get(f"price_{item.id}", "").strip()
             raw_quantity = request.POST.get(f"quantity_{item.id}", "").strip()
             unit = request.POST.get(f"unit_{item.id}", "").strip()
+            category_id = request.POST.get(f"category_{item.id}", "").strip()
+            raw_expiry_date = request.POST.get(f"expiry_date_{item.id}", "").strip()
             try:
                 quantity = Decimal(raw_quantity)
                 if quantity < 0:
                     raise InvalidOperation
-            except InvalidOperation:
+                expiry_date = date.fromisoformat(raw_expiry_date) if raw_expiry_date else None
+            except (InvalidOperation, ValueError):
                 invalid_count += 1
                 continue
 
@@ -364,6 +466,13 @@ def my_shopping_list(request):
             if unit in valid_units and item.unit != unit:
                 item.unit = unit
                 changed_fields.append("unit")
+            category = Category.objects.filter(id=category_id).first() if category_id else None
+            if item.category != category:
+                item.category = category
+                changed_fields.append("category")
+            if item.expiry_date != expiry_date:
+                item.expiry_date = expiry_date
+                changed_fields.append("expiry_date")
             if changed_fields:
                 item.save(update_fields=changed_fields)
                 quantity_updated_count += 1
@@ -410,6 +519,7 @@ def my_shopping_list(request):
     }
     for item in shopping_items:
         item.saved_unit_price = saved_prices.get(item.name.strip().casefold())
+    calculator_items = [item for item in shopping_items if item.in_calculator]
 
     return render(
         request,
@@ -417,7 +527,9 @@ def my_shopping_list(request):
         {
             "form": form,
             "shopping_items": shopping_items,
+            "calculator_items": calculator_items,
             "unit_choices": SHOPPING_UNIT_CHOICES,
+            "categories": Category.objects.all(),
         }
     )
 

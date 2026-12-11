@@ -99,8 +99,13 @@
 
         .price-calculator table {
             width: 100%;
+            min-width: 500px;
             border-collapse: collapse;
             font-size: 13px;
+        }
+
+        .calculator-table-scroll {
+            overflow-x: auto;
         }
 
         .price-calculator th,
@@ -132,6 +137,31 @@
             font-size: 12px;
         }
 
+        .category-select,
+        .expiry-input {
+            max-width: 110px;
+            padding: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+
+        .item-bill-details {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 6px;
+        }
+
+        .shopping-message {
+            background: #fff1e6;
+            color: #c2410c;
+            padding: 8px;
+            border-radius: 6px;
+            margin-bottom: 10px;
+            font-size: 12px;
+        }
+
         .calculator-total {
             display: flex;
             justify-content: space-between;
@@ -142,14 +172,50 @@
         }
 
         .save-prices-button {
-            width: 100%;
-            margin-top: 14px;
             border: 0;
-            padding: 9px;
+            padding: 8px 12px;
             border-radius: 5px;
             background: #f97316;
             color: white;
             cursor: pointer;
+        }
+
+        .calculator-delete-button,
+        .clear-all-button {
+            border: 0;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+
+        .calculator-delete-button {
+            padding: 5px 6px;
+            background: #fee2e2;
+            color: #b91c1c;
+        }
+
+        .save-bill-button {
+            display: block;
+            margin: 80px 0 0 auto;
+            border: 0;
+            padding: 8px 12px;
+            border-radius: 5px;
+            background: #f97316;
+            color: white;
+            cursor: pointer;
+        }
+
+        .clear-all-button {
+            padding: 8px 12px;
+            background: #fff1e6;
+            color: #ea580c;
+        }
+
+        .calculator-actions {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            margin-top: 14px;
         }
 
         .add-item-form {
@@ -219,6 +285,10 @@
             flex-shrink: 0;
         }
 
+        .calculator-toggle-form {
+            margin: 0;
+        }
+
         .item-actions button {
             border: 0;
             padding: 5px 8px;
@@ -279,6 +349,10 @@
                 padding: 9px 0;
             }
 
+            .item-bill-details {
+                flex-wrap: wrap;
+            }
+
             .shopping-page-grid {
                 grid-template-columns: 1fr;
             }
@@ -329,11 +403,12 @@
                     {{ form.quantity }}
                     {{ form.unit }}
                     <button type="submit">+ Add Item</button>
+                    <button type="submit" name="clear_shopping_list" value="1" formnovalidate onclick="return confirm('Clear every item from Your Shopping Items?')">Clear all</button>
                 </form>
 
                 {% if messages %}
                 {% for message in messages %}
-                <div style="background:#fff1e6; color:#c2410c; padding:12px; border-radius:6px; margin-bottom:15px;">
+                <div class="shopping-message">
                     {{ message }}
                 </div>
                 {% endfor %}
@@ -349,9 +424,25 @@
                             {{ item.name }}
                         </span>
 
-                        <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:#555;">
-                            <input type="checkbox" style="width:16px; height:16px; accent-color:#f97316;">
-                            Purchased
+                        <form method="POST" class="calculator-toggle-form">
+                            {% csrf_token %}
+                            <input type="hidden" name="toggle_calculator_id" value="{{ item.id }}">
+                            <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:#555; cursor:pointer;">
+                                <input type="checkbox" name="calculator_selected" value="1" {% if item.in_calculator %}checked{% endif %} onchange="this.form.submit()" style="width:16px; height:16px; accent-color:#f97316;">
+                                Purchased
+                            </label>
+                        </form>
+                    </div>
+
+                    <div class="item-bill-details">
+                        <label style="font-size:12px; color:#555;">Category
+                            <select class="category-select" form="price-calculator-form" name="category_{{ item.id }}" aria-label="Category for {{ item.name }}">
+                                <option value="">Select</option>
+                                {% for category in categories %}<option value="{{ category.id }}" {% if item.category_id == category.id %}selected{% endif %}>{{ category.name }}</option>{% endfor %}
+                            </select>
+                        </label>
+                        <label style="font-size:12px; color:#555;">Expiry
+                            <input class="expiry-input" form="price-calculator-form" type="date" name="expiry_date_{{ item.id }}" value="{{ item.expiry_date|date:'Y-m-d' }}" aria-label="Expiry date for {{ item.name }}">
                         </label>
                     </div>
 
@@ -390,29 +481,37 @@
             <aside class="content-card price-calculator">
                 <h2>Price Calculator</h2>
                 <p style="font-size:13px; color:#777; margin-top:-8px;">Enter the unit price for each item.</p>
-                <form method="POST">
+                <form id="price-calculator-form" method="POST">
                     {% csrf_token %}
-                    {% if shopping_items %}
-                    <table>
+                    {% if calculator_items %}
+                    <div class="calculator-table-scroll">
+                    <table id="calculator-table">
                         <thead>
-                            <tr><th>Item</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Subtotal</th></tr>
+                            <tr><th>Item</th><th>Unit price</th><th>Qty</th><th>Unit</th><th>Subtotal</th><th></th></tr>
                         </thead>
                         <tbody>
-                            {% for item in shopping_items %}
+                            {% for item in calculator_items %}
                             <tr class="price-row">
                                 <td>{{ item.name }}</td>
+                                <td><input class="price-input" type="number" min="0" step="0.01" name="price_{{ item.id }}" value="{{ item.saved_unit_price|default_if_none:'' }}" aria-label="Unit price for {{ item.name }}"></td>
                                 <td><input class="price-input quantity-input" type="number" min="0" step="0.01" name="quantity_{{ item.id }}" value="{{ item.quantity }}" aria-label="Quantity for {{ item.name }}"></td>
                                 <td><select class="unit-select" name="unit_{{ item.id }}" aria-label="Unit for {{ item.name }}">{% for value, label in unit_choices %}<option value="{{ value }}" {% if item.unit == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
-                                <td><input class="price-input" type="number" min="0" step="0.01" name="price_{{ item.id }}" value="{{ item.saved_unit_price|default_if_none:'' }}" aria-label="Unit price for {{ item.name }}"></td>
                                 <td class="line-total">€0.00</td>
+                                <td><button class="calculator-delete-button" type="submit" name="delete_calculator_id" value="{{ item.id }}" formnovalidate>Delete</button></td>
                             </tr>
                             {% endfor %}
                         </tbody>
                     </table>
+                    </div>
                     <div class="calculator-total"><span>Total</span><span id="shopping-total">€0.00</span></div>
-                    <button class="save-prices-button" type="submit" name="save_prices" value="1">Save prices</button>
+                    <div class="calculator-actions">
+                        <button id="save-prices-button" class="save-prices-button" type="submit" name="save_prices" value="1">Calculate</button>
+                        <button class="clear-all-button" type="submit" name="clear_calculator" value="1" formnovalidate onclick="return confirm('Clear every calculator item? Your shopping list will remain unchanged.')">Clear calculator</button>
+                    </div>
+                    <button class="save-bill-button" type="submit" name="save_as_bill" value="1">Save as bill</button>
                     {% else %}
                     <p style="font-size:13px; color:#777;">Add shopping-list items to calculate a total.</p>
+                    <div class="calculator-total"><span>Total</span><span>€0.00</span></div>
                     {% endif %}
                 </form>
             </aside>
@@ -433,6 +532,7 @@
             const totalElement = document.getElementById('shopping-total');
             if (totalElement) totalElement.textContent = `€${total.toFixed(2)}`;
         }
+
 
         document.querySelectorAll('.price-input').forEach((input) => {
             input.addEventListener('input', updateShoppingTotal);

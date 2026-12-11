@@ -1,5 +1,6 @@
 
 import uuid
+from datetime import date
 
 from django.conf import settings
 from django.db import models
@@ -41,7 +42,7 @@ class InventoryItem(models.Model):
         decimal_places=2,
         default=1
     )
-    expiry_date = models.DateField(null=True, blank=True)
+    expiry_date = models.DateField(null=True, blank=True, default=date.today)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -62,13 +63,22 @@ class InventoryItem(models.Model):
 
 class ShoppingListItem(models.Model):
     name = models.CharField(max_length=150)
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="shopping_list_items",
+    )
     quantity = models.DecimalField(
         max_digits=10,
         decimal_places=2,
         default=1
     )
     unit = models.CharField(max_length=20, default="pcs")
+    expiry_date = models.DateField(null=True, blank=True)
     is_completed = models.BooleanField(default=False)
+    in_calculator = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
