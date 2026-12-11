@@ -1,4 +1,5 @@
 
+import logging
 import secrets
 import uuid
 from datetime import timedelta
@@ -31,6 +32,16 @@ from .models import (
     InventoryItem,
     ShoppingListItem,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _mask_email(email):
+    """Keep enough information for diagnostics without logging full addresses."""
+    local, separator, domain = email.partition("@")
+    if not separator:
+        return "[invalid email]"
+    return f"{local[:2]}***@{domain}"
 
 
 @login_required
@@ -393,17 +404,44 @@ def edit_expense(request, expense_id):
 
 
 def _send_verification_email(request, verification):
-    send_mail(
-        "Verify your Grocerly account",
-        (
-            f"Your verification code is: {verification.code}\n\n"
-            "Enter this code on the Grocerly verification page.\n\n"
-            "This code expires in 24 hours."
-        ),
-        settings.DEFAULT_FROM_EMAIL,
-        [verification.user.email],
-        fail_silently=False,
+    recipient = verification.user.email
+    logger.info(
+        "Sending verification email recipient=%s backend=%s host=%s port=%s "
+        "smtp_username_configured=%s smtp_key_configured=%s sender=%s",
+        _mask_email(recipient),
+        settings.EMAIL_BACKEND,
+        settings.EMAIL_HOST,
+        settings.EMAIL_PORT,
+        bool(settings.EMAIL_HOST_USER),
+        bool(settings.EMAIL_HOST_PASSWORD),
+        _mask_email(settings.DEFAULT_FROM_EMAIL),
     )
+    try:
+        sent_count = send_mail(
+            "Verify your Grocerly account",
+            (
+                f"Your verification code is: {verification.code}\n\n"
+                "Enter this code on the Grocerly verification page.\n\n"
+                "This code expires in 24 hours."
+            ),
+            settings.DEFAULT_FROM_EMAIL,
+            [recipient],
+            fail_silently=False,
+        )
+    except Exception:
+        logger.exception(
+            "Verification email failed recipient=%s", _mask_email(recipient)
+        )
+        raise
+
+    if sent_count == 1:
+        logger.info("Verification email accepted by backend recipient=%s", _mask_email(recipient))
+    else:
+        logger.warning(
+            "Verification email was not accepted by backend recipient=%s sent_count=%s",
+            _mask_email(recipient),
+            sent_count,
+        )
 
 
 def register(request):
@@ -414,10 +452,12 @@ def register(request):
         form = RegisterForm(request.POST)
         if form.is_valid():
             email = form.cleaned_data["email"].lower()
+            logger.info("Registration requested email=%s", _mask_email(email))
             User = get_user_model()
             user = User.objects.filter(email__iexact=email).first()
 
             if user and user.is_active:
+                logger.warning("Registration rejected because account exists email=%s", _mask_email(email))
                 form.add_error("email", "An account with this email already exists.")
             else:
                 if user is None:
@@ -445,6 +485,7 @@ def register(request):
                 )
 
                 _send_verification_email(request, verification)
+                logger.info("Verification code generated and email submitted email=%s", _mask_email(email))
                 request.session["verification_email"] = email
                 messages.success(request, "Check your email for a verification code.")
                 return redirect("verify_email_code")
@@ -477,10 +518,12 @@ def verify_email_code(request):
             ).select_related("user").first()
             user = _confirm_verified_email(verification) if verification else False
             if user:
+                logger.info("Email verification code accepted email=%s", _mask_email(email))
                 request.session["verified_registration_user_id"] = user.id
                 messages.success(request, "Email verified. Create a password to finish your account.")
                 return redirect("set_password")
             form.add_error("code", "This code is invalid or has expired.")
+            logger.warning("Email verification code rejected email=%s", _mask_email(email))
     else:
         form = VerifyCodeForm()
     return render(request, "inventory/verify_email.html", {"form": form})
@@ -503,6 +546,7 @@ def set_password(request):
             request.session.pop("verified_registration_user_id", None)
             request.session.pop("verification_email", None)
             messages.success(request, "Account created. You can now log in.")
+            logger.info("Account activated after password creation user_id=%s", user.id)
             return redirect("login")
     else:
         form = SetPasswordForm()
