@@ -90,6 +90,9 @@
             {% csrf_token %}
 
             {% for field in form %}
+                {% if field.name == "new_category_name" %}
+                <div id="new-category-field" style="display:none;">
+                {% endif %}
                 <label for="{{ field.id_for_label }}">
                     {{ field.label }}
                 </label>
@@ -99,6 +102,9 @@
                 {% for error in field.errors %}
                     <div class="errorlist">{{ error }}</div>
                 {% endfor %}
+                {% if field.name == "new_category_name" %}
+                </div>
+                {% endif %}
             {% endfor %}
 
             <button type="submit">Add Product</button>
@@ -110,6 +116,18 @@
         </form>
 
     </div>
+
+    <script>
+        const categorySelect = document.getElementById('id_category');
+        const newCategoryField = document.getElementById('new-category-field');
+
+        function toggleNewCategoryField() {
+            newCategoryField.style.display = categorySelect.value === '__new_category__' ? 'block' : 'none';
+        }
+
+        categorySelect.addEventListener('change', toggleNewCategoryField);
+        toggleNewCategoryField();
+    </script>
 
 </body>
 </html>

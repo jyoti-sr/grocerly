@@ -375,6 +375,7 @@
                 <a href="{% url 'shopping_list' %}">☷ Grocery Catalogue</a>
                 <a href="{% url 'my_shopping_list' %}" class="active">My Shopping List</a>
                 <a href="{% url 'expense_calculator' %}">💷 Expense Calculator</a>
+                <a href="{% url 'compare_prices' %}">🔎 Compare</a>
                 <a href="{% url 'logout' %}">Log out</a>
             </nav>
         </aside>
@@ -428,7 +429,7 @@
                             {% csrf_token %}
                             <input type="hidden" name="toggle_calculator_id" value="{{ item.id }}">
                             <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:#555; cursor:pointer;">
-                                <input type="checkbox" name="calculator_selected" value="1" {% if item.in_calculator %}checked{% endif %} onchange="this.form.submit()" style="width:16px; height:16px; accent-color:#f97316;">
+                                <input type="checkbox" name="calculator_selected" value="1" {% if item.in_calculator %}checked{% endif %} onchange="submitPurchasedItem(this)" style="width:16px; height:16px; accent-color:#f97316;">
                                 Purchased
                             </label>
                         </form>
@@ -520,6 +521,24 @@
         </main>
     </div>
     <script>
+        function submitPurchasedItem(checkbox) {
+            const toggleForm = checkbox.form;
+            const calculatorForm = document.getElementById('price-calculator-form');
+            if (calculatorForm) {
+                toggleForm.querySelectorAll('.copied-calculator-value').forEach((field) => field.remove());
+                new FormData(calculatorForm).forEach((value, name) => {
+                    if (name === 'csrfmiddlewaretoken') return;
+                    const field = document.createElement('input');
+                    field.type = 'hidden';
+                    field.name = name;
+                    field.value = value;
+                    field.className = 'copied-calculator-value';
+                    toggleForm.appendChild(field);
+                });
+            }
+            toggleForm.submit();
+        }
+
         function updateShoppingTotal() {
             let total = 0;
             document.querySelectorAll('.price-row').forEach((row) => {

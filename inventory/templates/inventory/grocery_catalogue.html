@@ -168,6 +168,7 @@
                 <a href="{% url 'shopping_list' %}" class="active">☷ Grocery Catalogue</a>
                 <a href="{% url 'my_shopping_list' %}">☷ Shopping List</a>
                 <a href="{% url 'expense_calculator' %}">💷 Expense Calculator</a>
+                <a href="{% url 'compare_prices' %}">🔎 Compare</a>
                 <a href="{% url 'logout' %}">Log out</a>
             </nav>
         </aside>
@@ -203,6 +204,10 @@
                                 style="background:#f97316; color:white; border:none; padding:12px 20px; border-radius:6px; margin-top:0px; cursor:pointer;">
                                 + Add Selected to Shopping List
                             </button>
+                            <a href="{% url 'add_grocery_product' %}"
+                                style="background:#f97316; color:white; padding:12px 20px; border-radius:6px; text-decoration:none; font-size:14px;">
+                                + Add into Grocery Catalogue
+                            </a>
                         </div>
 
                         {% for category in grocery_categories %}

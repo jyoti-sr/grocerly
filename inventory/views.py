@@ -1,9 +1,17 @@
 
 import logging
+import json
+import re
 import secrets
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
+from difflib import SequenceMatcher
+from html import unescape
+from urllib.error import HTTPError, URLError
+from urllib.parse import unquote, urljoin
+from urllib.request import Request, urlopen
 
 from django.conf import settings
 from django.contrib import messages
@@ -12,6 +20,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import AuthenticationForm
 from django.core.mail import send_mail
 from django.core.paginator import Paginator
+from django.core.cache import cache
 from django.db.models import F, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -52,6 +61,268 @@ SHOPPING_UNIT_CHOICES = [
     ("bottles", "Bottles"),
     ("box", "Boxes"),
 ]
+
+DESI_GROCERY_CATALOGUE_URL = "https://desigrocery.ie/category/all?location=2"
+DESI_GROCERY_PRODUCTS_URL = "https://api.desigrocery.ie/api/store/products/?location=2"
+ASIAN_GROCERY_STORE_URL = "https://asiangrocery.store.link/"
+
+# One search term can have several legitimate spellings or descriptions.  Keep
+# this list small and explicit so unrelated products are never pulled in.
+SEARCH_SYNONYM_GROUPS = (
+    ("atta", "aata", "ata", "aatta", "wheat flour", "whole wheat flour", "chakki atta", "आटा"),
+    ("poha", "flattened rice", "aval"),
+    ("sooji", "rava", "semolina"),
+    ("chickpea", "chickpeas"),
+    ("dhania", "coriander", "cilantro"),
+    ("curd", "yogurt", "yoghurt"),
+    ("chana", "kaala chana"),
+    ("lentil", "daal"),
+)
+ATTA_NON_FLOUR_TERMS = {
+    "maggi", "masala", "noodle", "noodles", "snack", "chips", "biscuit", "biscuits",
+    # These are different flour types, not the wheat Atta a customer expects.
+    "makka", "maize", "corn", "kuttu", "buckwheat", "ragi", "jowar", "bajra", "besan",
+}
+
+
+def _normalize_for_search(value):
+    """Normalise spelling such as atta/aata without matching partial words."""
+    return re.sub(r"(.)\1+", r"\1", value.casefold())
+
+
+def _search_tokens(value):
+    return [_normalize_for_search(term) for term in re.findall(r"[\w]+", value)]
+
+
+def _query_variants(query):
+    """Return the entered phrase plus its known synonym phrases."""
+    query_tokens = _search_tokens(query)
+    query_key = " ".join(query_tokens)
+    variants = [query_tokens]
+    for group in SEARCH_SYNONYM_GROUPS:
+        normalised_group = [" ".join(_search_tokens(term)) for term in group]
+        if query_key in normalised_group:
+            variants.extend(_search_tokens(term) for term in group)
+            break
+    return variants
+
+
+def _product_category_labels(product_name):
+    """Add safe internal labels for retailer names which omit the usual word."""
+    name = _normalize_for_search(product_name)
+    labels = []
+    if ("chakki" in name and "flour" in name) or "whole wheat" in name or "wheat flour" in name:
+        labels.append("atta")
+    return labels
+
+
+def _fuzzy_token_match(query_token, product_tokens):
+    """Accept only a very close single-word typo, never partial-word matches."""
+    # Short terms are too easy to confuse with part of a brand name: for
+    # example, normalised "atta" becomes "ata", which must not match Tata.
+    # Known short spelling variants are handled by SEARCH_SYNONYM_GROUPS.
+    if len(query_token) < 5:
+        return False
+    return any(
+        candidate.rstrip("s") == query_token.rstrip("s")
+        or (
+            abs(len(query_token) - len(candidate)) <= 1
+            and SequenceMatcher(None, query_token, candidate).ratio() >= 0.80
+        )
+        for candidate in product_tokens
+    )
+
+
+def _product_matches_search(product_name, query):
+    query_variants = _query_variants(query)
+    if not query_variants or not query_variants[0]:
+        return False
+
+    product_tokens = _search_tokens(product_name) + _product_category_labels(product_name)
+    atta_query_terms = {"atta", "aata", "ata", "aatta", "आटा"}
+    if any(term in atta_query_terms for term in query_variants[0]) and any(
+        term in ATTA_NON_FLOUR_TERMS for term in product_tokens
+    ):
+        return False
+    for search_terms in query_variants:
+        if all(term in product_tokens for term in search_terms):
+            return True
+
+    # Every word must match exactly or be a close typo. This keeps multi-word
+    # searches useful (for example, "bsmati rice") without returning unrelated
+    # products that only match one word.
+    entered_terms = query_variants[0]
+    return all(
+        term in product_tokens or _fuzzy_token_match(term, product_tokens)
+        for term in entered_terms
+    )
+
+
+def _fetch_public_page(url):
+    request = Request(
+        url,
+        headers={
+            "User-Agent": "Grocerly price comparison/1.0",
+            "Accept": "text/html,application/xhtml+xml",
+        },
+    )
+    with urlopen(request, timeout=15) as response:
+        return response.read().decode("utf-8", errors="replace")
+
+
+def _get_desi_grocery_catalogue():
+    """Fetch Desi Grocery's public product API at most once every 10 minutes."""
+    cached_products = cache.get("desi_grocery_products_v1")
+    if cached_products is not None:
+        return cached_products
+
+    request = Request(
+        DESI_GROCERY_PRODUCTS_URL,
+        headers={
+            "User-Agent": "Grocerly price comparison/1.0",
+            "Accept": "application/json",
+        },
+    )
+    with urlopen(request, timeout=15) as response:
+        products = json.loads(response.read().decode("utf-8"))
+    cache.set("desi_grocery_products_v1", products, 600)
+    return products
+
+
+def _find_desi_grocery_prices(product_name):
+    products = _get_desi_grocery_catalogue()
+    matches = []
+    for product in products:
+        product_name_value = product.get("name", "")
+        if not _product_matches_search(product_name_value, product_name):
+            continue
+        matches.append(
+            {
+                "name": product_name_value,
+                "price": product.get("price"),
+                "unit": product.get("unit", ""),
+                "in_stock": product.get("in_stock", False),
+                "url": f"https://desigrocery.ie/product/{product.get('slug', '')}",
+                "store": "Desi Grocery",
+            }
+        )
+
+    return sorted(matches, key=lambda item: (not item["in_stock"], item["name"]))[:30]
+
+
+def _strip_html(value):
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", value))).strip()
+
+
+def _parse_asian_grocery_products(page_html):
+    """Extract product cards from Store.link's server-rendered category pages."""
+    product_link = re.compile(r"href=[\"'](?P<url>/product/[^\"'#?]+)[\"']", re.IGNORECASE)
+    found = list(product_link.finditer(page_html))
+    products = []
+    seen_urls = set()
+
+    for index, match in enumerate(found):
+        product_url = urljoin(ASIAN_GROCERY_STORE_URL, unescape(match.group("url")))
+        if product_url in seen_urls:
+            continue
+        seen_urls.add(product_url)
+        card_html = page_html[match.start():found[index + 1].start() if index + 1 < len(found) else len(page_html)]
+        price_match = re.search(r"€\s*(\d+(?:[,.]\d{1,2})?)", _strip_html(card_html))
+        if not price_match:
+            continue
+
+        # The product title is normally the text of the product link.  If a card
+        # layout changes, its URL slug remains a useful readable fallback.
+        link_end = re.search(r">(?P<title>.*?)</a>", page_html[match.end():], re.IGNORECASE | re.DOTALL)
+        name = _strip_html(link_end.group("title")) if link_end else ""
+        if not name or name.lower().startswith("image"):
+            slug = unquote(match.group("url").split("/product/", 1)[1]).split("/", 1)[0]
+            name = slug.replace("-", " ").title()
+
+        products.append(
+            {
+                "name": name,
+                "price": Decimal(price_match.group(1).replace(",", ".")),
+                "unit": "",
+                "in_stock": True,
+                "url": product_url,
+                "store": "Asian Grocery",
+            }
+        )
+    return products
+
+
+def _get_asian_grocery_catalogue():
+    """Read public Store.link category pages once every ten minutes."""
+    cached_products = cache.get("asian_grocery_products_v1")
+    if cached_products is not None:
+        return cached_products
+
+    home_page = _fetch_public_page(ASIAN_GROCERY_STORE_URL)
+    category_paths = sorted(set(re.findall(r"href=[\"'](/category/[^\"'#?]+)", home_page, re.IGNORECASE)))
+    if not category_paths:
+        raise ValueError("Asian Grocery did not provide any catalogue categories")
+
+    products = []
+    # Category pages are independent, so load them together rather than making
+    # the search page wait for each category one by one.
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        futures = [executor.submit(_fetch_public_page, urljoin(ASIAN_GROCERY_STORE_URL, path)) for path in category_paths]
+        for future in as_completed(futures):
+            try:
+                products.extend(_parse_asian_grocery_products(future.result()))
+            except (HTTPError, URLError, TimeoutError, OSError) as error:
+                logger.warning("Asian Grocery category lookup failed: %s", error)
+
+    unique_products = {product["url"]: product for product in products}
+    catalogue = list(unique_products.values())
+    cache.set("asian_grocery_products_v1", catalogue, 600)
+    return catalogue
+
+
+def _find_asian_grocery_prices(product_name):
+    return sorted(
+        (product for product in _get_asian_grocery_catalogue() if _product_matches_search(product["name"], product_name)),
+        key=lambda item: item["name"],
+    )[:30]
+
+
+def _comparison_key(match):
+    """Create a stable key so equivalent retailer listings sit on one row."""
+    generic_tokens = {"ata", "wheat", "flour", "chakki", "whole", "kg", "g", "gm"}
+    tokens = [token for token in _search_tokens(match["name"]) if token not in generic_tokens]
+    # Keep the brand and pack size, while ignoring generic terms such as Atta.
+    return " ".join(tokens)
+
+
+def _build_comparison_rows(matches):
+    grouped = {}
+    for match in matches:
+        key = _comparison_key(match)
+        grouped.setdefault(key, {"desi": [], "asian": []})
+        source = "desi" if match["store"] == "Desi Grocery" else "asian"
+        grouped[key][source].append(match)
+
+    rows = []
+    for comparison_name, listings in grouped.items():
+        for source_list in listings.values():
+            source_list.sort(
+                key=lambda item: Decimal(str(item["price"])) if item["price"] is not None else Decimal("999999")
+            )
+        row_count = max(len(listings["desi"]), len(listings["asian"]))
+        for index in range(row_count):
+            desi = listings["desi"][index] if index < len(listings["desi"]) else None
+            asian = listings["asian"][index] if index < len(listings["asian"]) else None
+            prices = [item["price"] for item in (desi, asian) if item and item["price"] is not None]
+            rows.append(
+                {
+                    "desi": desi,
+                    "asian": asian,
+                    "sort_name": comparison_name,
+                    "sort_price": min(prices) if prices else Decimal("999999"),
+                }
+            )
+    return sorted(rows, key=lambda row: (row["sort_name"], row["sort_price"]))
 
 
 def _mask_email(email):
@@ -261,7 +532,14 @@ def add_grocery_product(request):
     if request.method == "POST":
         form = GroceryProductForm(request.POST)
         if form.is_valid():
-            form.save()
+            product = form.save(commit=False)
+            new_category_name = form.cleaned_data["new_category_name"].strip()
+            if new_category_name:
+                category = Category.objects.filter(name__iexact=new_category_name).first()
+                if category is None:
+                    category = Category.objects.create(name=new_category_name)
+                product.category = category
+            product.save()
             messages.success(
                 request,
                 "Grocery product added successfully!"
@@ -345,6 +623,61 @@ def my_shopping_list(request):
         return redirect("my_shopping_list")
 
     if request.method == "POST" and "toggle_calculator_id" in request.POST:
+        # The Purchased checkbox posts independently from the calculator.  Save
+        # the values already entered in the calculator before that reload so a
+        # phone user does not lose quantity, unit, category, expiry, or price.
+        valid_units = {value for value, _ in SHOPPING_UNIT_CHOICES}
+        for calculator_item in ShoppingListItem.objects.filter(in_calculator=True):
+            changed_fields = []
+            raw_quantity = request.POST.get(f"quantity_{calculator_item.id}")
+            if raw_quantity is not None:
+                try:
+                    quantity = Decimal(raw_quantity)
+                    if quantity < 0:
+                        raise InvalidOperation
+                    if calculator_item.quantity != quantity:
+                        calculator_item.quantity = quantity
+                        changed_fields.append("quantity")
+                except InvalidOperation:
+                    pass
+
+            unit = request.POST.get(f"unit_{calculator_item.id}")
+            if unit in valid_units and calculator_item.unit != unit:
+                calculator_item.unit = unit
+                changed_fields.append("unit")
+
+            category_id = request.POST.get(f"category_{calculator_item.id}")
+            if category_id is not None:
+                category = Category.objects.filter(id=category_id).first() if category_id else None
+                if calculator_item.category != category:
+                    calculator_item.category = category
+                    changed_fields.append("category")
+
+            raw_expiry_date = request.POST.get(f"expiry_date_{calculator_item.id}")
+            if raw_expiry_date is not None:
+                try:
+                    expiry_date = date.fromisoformat(raw_expiry_date) if raw_expiry_date else None
+                    if calculator_item.expiry_date != expiry_date:
+                        calculator_item.expiry_date = expiry_date
+                        changed_fields.append("expiry_date")
+                except ValueError:
+                    pass
+
+            if changed_fields:
+                calculator_item.save(update_fields=changed_fields)
+
+            raw_price = request.POST.get(f"price_{calculator_item.id}")
+            if raw_price:
+                try:
+                    unit_price = Decimal(raw_price)
+                    if unit_price >= 0:
+                        ItemPrice.objects.update_or_create(
+                            normalized_name=calculator_item.name.strip().casefold(),
+                            defaults={"name": calculator_item.name.strip(), "unit_price": unit_price},
+                        )
+                except InvalidOperation:
+                    pass
+
         item = get_object_or_404(
             ShoppingListItem, id=request.POST.get("toggle_calculator_id")
         )
@@ -569,6 +902,66 @@ def expense_calculator(request):
             "selected_month": selected_month,
             "show_expenses": show_expenses,
             "total_amount": total_amount,
+        },
+    )
+
+
+@login_required
+def compare_prices(request):
+    product_name = request.GET.get("product", "").strip()
+    matches = []
+    comparison_rows = []
+    lookup_error = ""
+    lowest_price = None
+
+    if product_name:
+        try:
+            matches.extend(_find_desi_grocery_prices(product_name))
+        except (HTTPError, URLError, TimeoutError, OSError) as error:
+            logger.warning("Desi Grocery price lookup failed: %s", error)
+            lookup_error = "Desi Grocery is unavailable right now."
+        except Exception:
+            logger.exception("Unexpected Desi Grocery price lookup failure")
+            lookup_error = "Desi Grocery could not be searched."
+
+        try:
+            matches.extend(_find_asian_grocery_prices(product_name))
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError) as error:
+            logger.warning("Asian Grocery price lookup failed: %s", error)
+            lookup_error = f"{lookup_error} Asian Grocery is unavailable right now.".strip()
+        except Exception:
+            logger.exception("Unexpected Asian Grocery price lookup failure")
+            lookup_error = f"{lookup_error} Asian Grocery could not be searched.".strip()
+
+        priced_matches = [match for match in matches if match["in_stock"] and match["price"] is not None]
+        if priced_matches:
+            lowest_price = min(priced_matches, key=lambda item: Decimal(str(item["price"])))
+            for match in matches:
+                match["is_lowest"] = match is lowest_price
+        elif not matches:
+            # This gives us a simple, privacy-safe list of terms that need a
+            # new synonym or category label later.
+            logger.info("Price comparison returned no results for search=%r", product_name)
+        matches.sort(
+            key=lambda item: (
+                not item["in_stock"],
+                Decimal(str(item["price"])) if item["price"] is not None else Decimal("999999"),
+                item["name"],
+            )
+        )
+        comparison_rows = _build_comparison_rows(matches)
+
+    return render(
+        request,
+        "inventory/compare_prices.html",
+        {
+            "product_name": product_name,
+            "matches": matches,
+            "comparison_rows": comparison_rows,
+            "lowest_price": lowest_price,
+            "lookup_error": lookup_error,
+            "source_url": DESI_GROCERY_CATALOGUE_URL,
+            "asian_grocery_url": ASIAN_GROCERY_STORE_URL,
         },
     )
 
