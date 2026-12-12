@@ -25,6 +25,7 @@ from django.core.cache import cache
 from django.db.models import F, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 
 from .forms import (
@@ -370,6 +371,34 @@ def dashboard(request):
     page_number = request.GET.get("page")
     page_obj = paginator.get_page(page_number)
 
+    if request.method == "POST" and "bulk_update" in request.POST:
+        updated_count = 0
+        invalid_count = 0
+        for item in page_obj.object_list:
+            form = InventoryItemForm(
+                {
+                    "name": request.POST.get(f"name_{item.id}", ""),
+                    "category": request.POST.get(f"category_{item.id}", ""),
+                    "quantity": request.POST.get(f"quantity_{item.id}", ""),
+                    "unit": request.POST.get(f"unit_{item.id}", ""),
+                    "minimum_quantity": request.POST.get(f"minimum_quantity_{item.id}", ""),
+                    "expiry_date": request.POST.get(f"expiry_date_{item.id}", ""),
+                },
+                instance=item,
+            )
+            if form.is_valid():
+                form.save()
+                updated_count += 1
+            else:
+                invalid_count += 1
+
+        if updated_count:
+            messages.success(request, f"Updated {updated_count} inventory item(s).")
+        if invalid_count:
+            messages.error(request, f"{invalid_count} item(s) were not updated because a value was invalid.")
+        return_query = request.POST.get("return_query", "")
+        return redirect(f"{reverse('dashboard')}?{return_query}" if return_query else "dashboard")
+
     # Get shopping list items for the dashboard
     shopping_items = ShoppingListItem.objects.all()
 
@@ -390,6 +419,8 @@ def dashboard(request):
         "low_stock": low_stock,
         "out_of_stock": out_of_stock,
         "shopping_items": shopping_items,
+        "bulk_edit": request.GET.get("bulk_edit") == "1",
+        "return_query": request.GET.copy().urlencode().replace("bulk_edit=1", "").strip("&"),
     }
 
     return render(request, "inventory/dashboard.html", context)

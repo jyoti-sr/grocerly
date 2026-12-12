@@ -356,16 +356,32 @@
                             {% endif %}
 
                         </form>
+                        {% if bulk_edit %}
+                        <a href="{% url 'dashboard' %}{% if return_query %}?{{ return_query }}{% endif %}"
+                            style="padding:8px 12px; background:#eee; color:#333; border-radius:6px; text-decoration:none; font-size:12px;">
+                            Cancel Bulk Edit
+                        </a>
+                        {% else %}
+                        <a href="{% url 'dashboard' %}{% if return_query %}?{{ return_query }}&{% else %}?{% endif %}bulk_edit=1"
+                            style="padding:8px 12px; background:#f97316; color:white; border-radius:6px; text-decoration:none; font-size:12px;">
+                            Bulk Edit
+                        </a>
+                        {% endif %}
 
                     </div>
 
+                    {% if bulk_edit %}
+                    <form method="POST">
+                        {% csrf_token %}
+                        <input type="hidden" name="return_query" value="{{ return_query }}">
+                    {% endif %}
                     <table>
 
                         <thead>
                             <tr>
                                 <th>Product</th>
                                 <th>Category</th>
-                                <th>Quantity</th>
+                                <th>{% if bulk_edit %}Quantity / Unit / Minimum{% else %}Quantity{% endif %}</th>
                                 <th>Status</th>
                                 <th>Expiry Date</th>
                                 <th>Action</th>
@@ -377,9 +393,9 @@
                             {% for item in items %}
 
                             <tr>
-                                <td>{{ item.name }}</td>
-                                <td>{{ item.category.name }}</td>
-                                <td>{{ item.quantity }} {{ item.get_unit_display }}</td>
+                                <td>{% if bulk_edit %}<input type="text" name="name_{{ item.id }}" value="{{ item.name }}" style="width:100%; min-width:120px;">{% else %}{{ item.name }}{% endif %}</td>
+                                <td>{% if bulk_edit %}<select name="category_{{ item.id }}">{% for category in categories %}<option value="{{ category.id }}" {% if item.category_id == category.id %}selected{% endif %}>{{ category.name }}</option>{% endfor %}</select>{% else %}{{ item.category.name }}{% endif %}</td>
+                                <td>{% if bulk_edit %}<input type="number" min="0" step="0.01" name="quantity_{{ item.id }}" value="{{ item.quantity }}" style="width:75px;"><select name="unit_{{ item.id }}">{% for value, label in item.UNIT_CHOICES %}<option value="{{ value }}" {% if item.unit == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><input type="number" min="0" step="0.01" name="minimum_quantity_{{ item.id }}" value="{{ item.minimum_quantity }}" title="Minimum quantity" style="width:70px;">{% else %}{{ item.quantity }} {{ item.get_unit_display }}{% endif %}</td>
 
                                 <td>
                                     {% if item.status == "In Stock" %}
@@ -391,9 +407,12 @@
                                     {% endif %}
                                 </td>
 
-                                <td>{{ item.expiry_date|default:"—" }}</td>
+                                <td>{% if bulk_edit %}<input type="date" name="expiry_date_{{ item.id }}" value="{{ item.expiry_date|date:'Y-m-d' }}">{% else %}{{ item.expiry_date|default:"—" }}{% endif %}</td>
 
                                 <td>
+                                    {% if bulk_edit %}
+                                    Editing
+                                    {% else %}
                                     <div style="display:flex; align-items:center; gap:8px;">
 
                                         <a href="{% url 'edit_product' item.id %}"
@@ -413,6 +432,7 @@
                                         </form>
 
                                     </div>
+                                    {% endif %}
                                 </td>
                             </tr>
 
@@ -427,6 +447,12 @@
                         </tbody>
 
                     </table>
+                    {% if bulk_edit %}
+                    <div style="margin:15px 0 5px; display:flex; gap:10px;">
+                        <button type="submit" name="bulk_update" value="1" style="background:#f97316; color:white; border:0; padding:9px 14px; border-radius:6px; cursor:pointer;">Save all visible items</button>
+                    </div>
+                    </form>
+                    {% endif %}
 
                     <!-- Pagination -->
                     {% if page_obj.has_other_pages %}
