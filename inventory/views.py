@@ -959,7 +959,10 @@ def export_expenses_excel(request):
         output.getvalue(),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
-    response["Content-Disposition"] = f'attachment; filename="grocerly-expenses-{filename_suffix}.xlsx"'
+    export_date = timezone.localdate().strftime("%Y-%m-%d")
+    response["Content-Disposition"] = (
+        f'attachment; filename="grocerly-expenses-{filename_suffix}-{export_date}.xlsx"'
+    )
     return response
 
 
