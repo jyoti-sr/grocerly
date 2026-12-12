@@ -1,52 +1,326 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Compare Prices | Grocerly</title>
-    <link rel="icon" type="image/png" href="/static/inventory/favicon.png">
+    <link rel="icon" type="image/png" href="/static/inventory/favicon.png?v=6">
     <style>
-        * { box-sizing: border-box; }
-        body { margin: 0; font-family: Arial, sans-serif; background: #f8f8f8; color: #222; }
-        .layout { display: flex; min-height: 100vh; }
-        .sidebar { width: 230px; background: #fff; padding: 25px 18px; border-right: 1px solid #eee; }
-        .logo { font-size: 23px; font-weight: bold; margin-bottom: 40px; }
-        .logo span { color: #f97316; }
-        .nav a { display: block; padding: 12px; margin-bottom: 8px; color: #555; text-decoration: none; border-radius: 6px; font-size: 14px; }
-        .nav a:hover, .nav a.active { background: #fff1e6; color: #f97316; }
-        .main { flex: 1; width: 100%; padding: 30px; max-width: none; }
-        h1 { margin: 0 0 8px; font-size: 25px; }
-        .intro { margin: 0 0 14px; color: #777; font-size: 13px; }
-        .card { background: #fff; border: 1px solid #eee; border-radius: 8px; padding: 22px; }
-        form { display: flex; gap: 10px; flex-wrap: wrap; }
-        input { flex: 1; min-width: 220px; border: 1px solid #ddd; border-radius: 6px; padding: 10px; font-size: 14px; }
-        button { border: 0; border-radius: 6px; background: #f97316; color: white; padding: 10px 15px; cursor: pointer; font-size: 14px; }
-        .result { margin-top: 22px; }
-        .price { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 9px; padding: 12px; border: 1px solid #fed7aa; border-left: 4px solid #f97316; border-radius: 6px; background: #fffaf5; }
-        .price.lowest { border-color: #86efac; border-left-color: #16a34a; background: #f0fdf4; }
-        .price a { color: #222; font-weight: 600; text-decoration: none; }
-        .price a:hover { color: #ea580c; }
-        .price small { color: #777; font-size: 12px; }
-        .amount { flex-shrink: 0; color: #ea580c; font-size: 17px; font-weight: bold; background: #fff1e6; border-radius: 5px; padding: 6px 9px; }
-        .lowest .amount { color: #15803d; background: #dcfce7; }
-        .store { display: inline-block; margin-right: 5px; padding: 2px 5px; border-radius: 4px; background: #ffedd5; color: #9a3412; font-size: 11px; font-weight: bold; }
-        .winner { display: inline-block; margin: 14px 0 3px; padding: 9px 11px; border-radius: 6px; background: #dcfce7; color: #166534; font-size: 13px; }
-        .comparison { width: 100%; border-collapse: separate; border-spacing: 0 7px; margin-top: 10px; }
-        .comparison th { padding: 7px 12px; text-align: left; color: #9a3412; font-size: 14px; }
-        .comparison td { width: 50%; padding: 12px; vertical-align: top; border: 1px solid #fed7aa; background: #fffaf5; font-size: 15px; line-height: 1.35; }
-        .comparison td:first-child { border-radius: 6px 0 0 6px; border-left: 4px solid #f97316; }
-        .comparison td:last-child { border-radius: 0 6px 6px 0; }
-        .comparison a { color: #222; font-weight: normal; text-decoration: none; }
-        .comparison a:hover { color: #ea580c; }
-        .comparison .price-value { display: block; margin-top: 5px; color: #ea580c; font-size: 16px; font-weight: normal; }
-        .comparison .best { color: #15803d; }
-        .empty { color: #555; font-size: 13px; }
-        .notice { margin-top: 18px; padding: 10px; border-radius: 6px; color: #9a3412; background: #fff7ed; font-size: 13px; }
-        .source { margin-top: 18px; color: #777; font-size: 12px; }
-        .source a { color: #ea580c; }
-        @media (max-width: 700px) { .layout { flex-direction: column; } .sidebar { width: 100%; padding: 15px; border-right: 0; border-bottom: 1px solid #eee; } .logo { margin-bottom: 15px; } .nav { display: flex; flex-wrap: wrap; gap: 5px; } .nav a { margin: 0; padding: 9px; } .main { padding: 20px 15px; } .comparison, .comparison tbody, .comparison tr, .comparison td { display: block; width: 100%; } .comparison thead { display: none; } .comparison tr { margin-top: 10px; } .comparison td { border-radius: 6px; } .comparison td:first-child { border-radius: 6px; } .comparison td + td { margin-top: 4px; } }
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f8f8f8;
+            color: #222;
+        }
+
+        .layout {
+            display: flex;
+            min-height: 100vh;
+        }
+
+        .sidebar {
+            width: 230px;
+            background: #fff;
+            padding: 25px 18px;
+            border-right: 1px solid #eee;
+        }
+
+        .logo {
+            font-size: 23px;
+            font-weight: bold;
+            margin-bottom: 40px;
+        }
+
+        .logo span {
+            color: #f97316;
+        }
+
+        .nav a {
+            display: block;
+            padding: 12px;
+            margin-bottom: 8px;
+            color: #555;
+            text-decoration: none;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+
+        .nav a:hover,
+        .nav a.active {
+            background: #fff1e6;
+            color: #f97316;
+        }
+
+        .main {
+            flex: 1;
+            width: 100%;
+            padding: 30px;
+            max-width: none;
+        }
+
+        h1 {
+            margin: 0 0 8px;
+            font-size: 25px;
+        }
+
+        .intro {
+            margin: 0 0 14px;
+            color: #777;
+            font-size: 13px;
+        }
+
+        .card {
+            background: #fff;
+            border: 1px solid #eee;
+            border-radius: 8px;
+            padding: 22px;
+        }
+
+        form {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        input {
+            flex: 1;
+            min-width: 220px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            padding: 10px;
+            font-size: 14px;
+        }
+
+        button {
+            border: 0;
+            border-radius: 6px;
+            background: #f97316;
+            color: white;
+            padding: 10px 15px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .result {
+            margin-top: 22px;
+        }
+
+        .price {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-top: 9px;
+            padding: 12px;
+            border: 1px solid #fed7aa;
+            border-left: 4px solid #f97316;
+            border-radius: 6px;
+            background: #fffaf5;
+        }
+
+        .price.lowest {
+            border-color: #86efac;
+            border-left-color: #16a34a;
+            background: #f0fdf4;
+        }
+
+        .price a {
+            color: #222;
+            font-weight: 600;
+            text-decoration: none;
+        }
+
+        .price a:hover {
+            color: #ea580c;
+        }
+
+        .price small {
+            color: #777;
+            font-size: 12px;
+        }
+
+        .amount {
+            flex-shrink: 0;
+            color: #ea580c;
+            font-size: 17px;
+            font-weight: bold;
+            background: #fff1e6;
+            border-radius: 5px;
+            padding: 6px 9px;
+        }
+
+        .lowest .amount {
+            color: #15803d;
+            background: #dcfce7;
+        }
+
+        .store {
+            display: inline-block;
+            margin-right: 5px;
+            padding: 2px 5px;
+            border-radius: 4px;
+            background: #ffedd5;
+            color: #9a3412;
+            font-size: 11px;
+            font-weight: bold;
+        }
+
+        .winner {
+            display: inline-block;
+            margin: 14px 0 3px;
+            padding: 9px 11px;
+            border-radius: 6px;
+            background: #dcfce7;
+            color: #166534;
+            font-size: 13px;
+        }
+
+        .comparison {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0 7px;
+            margin-top: 10px;
+        }
+
+        .comparison th {
+            padding: 7px 12px;
+            text-align: left;
+            color: #9a3412;
+            font-size: 14px;
+        }
+
+        .comparison td {
+            width: 50%;
+            padding: 12px;
+            vertical-align: top;
+            border: 1px solid #fed7aa;
+            background: #fffaf5;
+            font-size: 15px;
+            line-height: 1.35;
+        }
+
+        .comparison td:first-child {
+            border-radius: 6px 0 0 6px;
+            border-left: 4px solid #f97316;
+        }
+
+        .comparison td:last-child {
+            border-radius: 0 6px 6px 0;
+        }
+
+        .comparison a {
+            color: #222;
+            font-weight: normal;
+            text-decoration: none;
+        }
+
+        .comparison a:hover {
+            color: #ea580c;
+        }
+
+        .comparison .price-value {
+            display: block;
+            margin-top: 5px;
+            color: #ea580c;
+            font-size: 16px;
+            font-weight: normal;
+        }
+
+        .comparison .best {
+            color: #15803d;
+        }
+
+        .empty {
+            color: #555;
+            font-size: 13px;
+        }
+
+        .notice {
+            margin-top: 18px;
+            padding: 10px;
+            border-radius: 6px;
+            color: #9a3412;
+            background: #fff7ed;
+            font-size: 13px;
+        }
+
+        .source {
+            margin-top: 18px;
+            color: #777;
+            font-size: 12px;
+        }
+
+        .source a {
+            color: #ea580c;
+        }
+
+        @media (max-width: 700px) {
+            .layout {
+                flex-direction: column;
+            }
+
+            .sidebar {
+                width: 100%;
+                padding: 15px;
+                border-right: 0;
+                border-bottom: 1px solid #eee;
+            }
+
+            .logo {
+                margin-bottom: 15px;
+            }
+
+            .nav {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 5px;
+            }
+
+            .nav a {
+                margin: 0;
+                padding: 9px;
+            }
+
+            .main {
+                padding: 20px 15px;
+            }
+
+            .comparison,
+            .comparison tbody,
+            .comparison tr,
+            .comparison td {
+                display: block;
+                width: 100%;
+            }
+
+            .comparison thead {
+                display: none;
+            }
+
+            .comparison tr {
+                margin-top: 10px;
+            }
+
+            .comparison td {
+                border-radius: 6px;
+            }
+
+            .comparison td:first-child {
+                border-radius: 6px;
+            }
+
+            .comparison td+td {
+                margin-top: 4px;
+            }
+        }
     </style>
 </head>
+
 <body>
     <div class="layout">
         <aside class="sidebar">
@@ -65,7 +339,8 @@
             <p class="intro">Search a product to compare current listed prices at Desi Grocery and Asian Grocery.</p>
             <section class="card">
                 <form method="GET">
-                    <input type="search" name="product" value="{{ product_name }}" placeholder="e.g. Poha, Basmati Rice, Turmeric" required>
+                    <input type="search" name="product" value="{{ product_name }}"
+                        placeholder="e.g. Poha, Basmati Rice, Turmeric" required>
                     <button type="submit">Search price</button>
                 </form>
                 {% if product_name %}
@@ -73,11 +348,14 @@
                     {% comment %}
                     <strong>Desi Grocery listings matching “{{ product_name }}”</strong>
                     {% if matches %}
-                        {% for match in matches %}<div class="price"><span><a href="{{ match.url }}" target="_blank" rel="noopener">{{ match.name }}</a>{% if match.unit %}<small> · {{ match.unit }}</small>{% endif %}{% if not match.in_stock %}<small> · Sold out</small>{% endif %}</span><span class="amount">€{{ match.price|floatformat:2 }}</span></div>{% endfor %}
+                    {% for match in matches %}<div class="price"><span><a href="{{ match.url }}" target="_blank"
+                                rel="noopener">{{ match.name }}</a>{% if match.unit %}<small> · {{ match.unit
+                                }}</small>{% endif %}{% if not match.in_stock %}<small> · Sold out</small>{% endif
+                            %}</span><span class="amount">€{{ match.price|floatformat:2 }}</span></div>{% endfor %}
                     {% elif lookup_error %}
-                        <p class="notice">{{ lookup_error }}</p>
+                    <p class="notice">{{ lookup_error }}</p>
                     {% else %}
-                        <p class="notice">No matching listed price was found. Try a more specific product name.</p>
+                    <p class="notice">No matching listed price was found. Try a more specific product name.</p>
                     {% endif %}
                     {% endcomment %}
                 </div>
@@ -85,17 +363,21 @@
                     {% comment %}
                     <strong>Listings matching "{{ product_name }}"</strong>
                     {% if matches %}
-                        {% if lowest_price %}<div class="winner">Lowest available price: {{ lowest_price.store }} — €{{ lowest_price.price|floatformat:2 }} for {{ lowest_price.name }}</div>{% endif %}
-                        {% for match in matches %}
-                        <div class="price{% if match.is_lowest %} lowest{% endif %}">
-                            <span><span class="store">{{ match.store }}</span><a href="{{ match.url }}" target="_blank" rel="noopener">{{ match.name }}</a>{% if match.unit %}<small> · {{ match.unit }}</small>{% endif %}{% if not match.in_stock %}<small> · Sold out</small>{% endif %}</span>
-                            <span class="amount">€{{ match.price|floatformat:2 }}</span>
-                        </div>
-                        {% endfor %}
+                    {% if lowest_price %}<div class="winner">Lowest available price: {{ lowest_price.store }} — €{{
+                        lowest_price.price|floatformat:2 }} for {{ lowest_price.name }}</div>{% endif %}
+                    {% for match in matches %}
+                    <div class="price{% if match.is_lowest %} lowest{% endif %}">
+                        <span><span class="store">{{ match.store }}</span><a href="{{ match.url }}" target="_blank"
+                                rel="noopener">{{ match.name }}</a>{% if match.unit %}<small> · {{ match.unit
+                                }}</small>{% endif %}{% if not match.in_stock %}<small> · Sold out</small>{% endif
+                            %}</span>
+                        <span class="amount">€{{ match.price|floatformat:2 }}</span>
+                    </div>
+                    {% endfor %}
                     {% elif lookup_error %}
-                        <p class="notice">{{ lookup_error }}</p>
+                    <p class="notice">{{ lookup_error }}</p>
                     {% else %}
-                        <p class="notice">No matching listed price was found. Try a more specific product name.</p>
+                    <p class="notice">No matching listed price was found. Try a more specific product name.</p>
                     {% endif %}
                     {% if lookup_error and matches %}<p class="notice">{{ lookup_error }}</p>{% endif %}
                     {% endcomment %}
@@ -103,29 +385,66 @@
                 <div class="result">
                     <strong>Listings matching "{{ product_name }}"</strong>
                     {% if comparison_rows %}
-                        {% if lowest_price %}<div class="winner">Lowest available price: {{ lowest_price.store }} — €{{ lowest_price.price|floatformat:2 }} for {{ lowest_price.name }}</div>{% endif %}
-                        <table class="comparison">
-                            <thead><tr><th>Desi Grocery</th><th>Asian Grocery</th></tr></thead>
-                            <tbody>
+                    {% if lowest_price %}<div class="winner">Lowest available price: {{ lowest_price.store }} — €{{
+                        lowest_price.price|floatformat:2 }} for {{ lowest_price.name }}</div>{% endif %}
+                    <table class="comparison">
+                        <thead>
+                            <tr>
+                                <th>Desi Grocery</th>
+                                <th>Asian Grocery</th>
+                            </tr>
+                        </thead>
+                        <tbody>
                             {% for row in comparison_rows %}
-                                <tr>
-                                    <td>{% if row.desi %}<a href="{{ row.desi.url }}" target="_blank" rel="noopener">{{ row.desi.name }}</a>{% if row.desi.unit %}<small> · {{ row.desi.unit }}</small>{% endif %}{% if not row.desi.in_stock %}<small> · Sold out</small>{% endif %}<span class="price-value{% if row.desi.is_lowest %} best{% endif %}">€{{ row.desi.price|floatformat:2 }}</span>{% else %}<span class="empty">Product not available</span>{% endif %}</td>
-                                    <td>{% if row.asian %}<a href="{{ row.asian.url }}" target="_blank" rel="noopener">{{ row.asian.name }}</a>{% if row.asian.unit %}<small> · {{ row.asian.unit }}</small>{% endif %}{% if not row.asian.in_stock %}<small> · Sold out</small>{% endif %}<span class="price-value{% if row.asian.is_lowest %} best{% endif %}">€{{ row.asian.price|floatformat:2 }}</span>{% else %}<span class="empty">Product not available</span>{% endif %}</td>
-                                </tr>
+                            <tr>
+                                <td>{% if row.desi %}<a href="{{ row.desi.url }}" target="_blank" rel="noopener">
+                                        {{row.desi.name }}</a>{% if row.desi.unit %}<small> ·
+                                        {{ row.desi.unit}}</small>
+                                    {% endif %}
+                                    {% if not row.desi.in_stock %}<small> · Sold out</small>
+                                    {%endif %}
+                                    <span class="price-value{% if row.desi.is_lowest %} best{% endif %}">
+                                        €{{row.desi.price|floatformat:2 }}
+                                    </span>
+                                    {% else %}
+                                    <span class="empty">Product not available</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if row.asian %}
+                                    <a href="{{ row.asian.url }}" target="_blank" rel="noopener">
+                                        {{row.asian.name }}
+                                    </a>
+                                    {% if row.asian.unit %}
+                                    <small> ·{{ row.asian.unit}}</small>
+                                    {% endif %}
+                                    {% if not row.asian.in_stock %}<small> · Sold out</small>
+                                    {%endif %}
+                                    <span
+                                        class="price-value{% if row.asian.is_lowest %} best{% endif %}">€{{row.asian.price|floatformat:2}}
+                                    </span>
+                                    {% else %}
+                                    <span class="empty">Product not available</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
                             {% endfor %}
-                            </tbody>
-                        </table>
+                        </tbody>
+                    </table>
                     {% elif lookup_error %}
-                        <p class="notice">{{ lookup_error }}</p>
+                    <p class="notice">{{ lookup_error }}</p>
                     {% else %}
-                        <p class="notice">No matching listed price was found. Try a more specific product name.</p>
+                    <p class="notice">No matching listed price was found. Try a more specific product name.</p>
                     {% endif %}
                     {% if lookup_error and comparison_rows %}<p class="notice">{{ lookup_error }}</p>{% endif %}
                 </div>
                 {% endif %}
-                <p class="source">Price sources: <a href="{{ source_url }}" target="_blank" rel="noopener">Desi Grocery</a> and <a href="{{ asian_grocery_url }}" target="_blank" rel="noopener">Asian Grocery</a>. Pack sizes are shown where supplied; prices and availability can change.</p>
+                <p class="source">Price sources: <a href="{{ source_url }}" target="_blank" rel="noopener">Desi
+                        Grocery</a> and <a href="{{ asian_grocery_url }}" target="_blank" rel="noopener">Asian
+                        Grocery</a>. Pack sizes are shown where supplied; prices and availability can change.</p>
             </section>
         </main>
     </div>
 </body>
+
 </html>

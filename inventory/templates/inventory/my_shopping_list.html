@@ -359,6 +359,7 @@
 
         }
     </style>
+    <link rel="icon" type="image/png" href="/static/inventory/favicon.png?v=6">
 </head>
 
 <body>
@@ -521,9 +522,38 @@
         </main>
     </div>
     <script>
+        const calculatorDraftKey = 'grocerly-price-calculator-draft';
+
+        function saveCalculatorDraft() {
+            const calculatorForm = document.getElementById('price-calculator-form');
+            if (!calculatorForm) return;
+            const values = {};
+            calculatorForm.querySelectorAll('input[name], select[name]').forEach((field) => {
+                if (field.name !== 'csrfmiddlewaretoken') values[field.name] = field.value;
+            });
+            try {
+                sessionStorage.setItem(calculatorDraftKey, JSON.stringify(values));
+            } catch (error) {
+                // The server-side save remains the fallback if storage is unavailable.
+            }
+        }
+
+        function restoreCalculatorDraft() {
+            try {
+                const values = JSON.parse(sessionStorage.getItem(calculatorDraftKey) || '{}');
+                Object.entries(values).forEach(([name, value]) => {
+                    const field = document.querySelector(`[name="${name}"]`);
+                    if (field) field.value = value;
+                });
+            } catch (error) {
+                // Ignore an unavailable or outdated mobile-browser draft.
+            }
+        }
+
         function submitPurchasedItem(checkbox) {
             const toggleForm = checkbox.form;
             const calculatorForm = document.getElementById('price-calculator-form');
+            saveCalculatorDraft();
             if (calculatorForm) {
                 toggleForm.querySelectorAll('.copied-calculator-value').forEach((field) => field.remove());
                 new FormData(calculatorForm).forEach((value, name) => {
@@ -554,8 +584,15 @@
 
 
         document.querySelectorAll('.price-input').forEach((input) => {
-            input.addEventListener('input', updateShoppingTotal);
+            input.addEventListener('input', () => {
+                updateShoppingTotal();
+                saveCalculatorDraft();
+            });
         });
+        document.querySelectorAll('.unit-select, .category-select, .expiry-input').forEach((input) => {
+            input.addEventListener('change', saveCalculatorDraft);
+        });
+        restoreCalculatorDraft();
         updateShoppingTotal();
     </script>
 </body>

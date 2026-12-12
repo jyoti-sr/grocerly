@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Grocerly">
+  <circle cx="32" cy="32" r="31" fill="#f97316"/>
+  <path d="M20 25h25l-3 22H23z" fill="#111"/>
+  <path d="M26 25c0-6 3-10 8-10s8 4 8 10" fill="none" stroke="#111" stroke-linecap="round" stroke-width="5"/>
+  <path d="M25 33h16M27 40h12" fill="none" stroke="#f97316" stroke-linecap="round" stroke-width="3"/>
+</svg>

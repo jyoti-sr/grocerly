@@ -77,39 +77,30 @@
             font-size: 13px;
         }
     </style>
+    <link rel="icon" type="image/png" href="/static/inventory/favicon.png?v=6">
 </head>
 
 <body>
-
     <div class="container">
-
         <h1>Edit Grocery Product</h1>
         <p>Update {{ product.name }} in your grocery catalogue.</p>
 
         <form method="POST">
             {% csrf_token %}
-
             {% for field in form %}
                 <label for="{{ field.id_for_label }}">
                     {{ field.label }}
                 </label>
-
                 {{ field }}
-
                 {% for error in field.errors %}
                     <div class="errorlist">{{ error }}</div>
                 {% endfor %}
             {% endfor %}
-
             <button type="submit">Save Changes</button>
-
             <a href="{% url 'shopping_list' %}" class="back-link">
                 Cancel
             </a>
-
         </form>
-
     </div>
-
 </body>
 </html>
