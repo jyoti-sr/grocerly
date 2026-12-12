@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
 from html import unescape
+from io import BytesIO
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urljoin
 from urllib.request import Request, urlopen
@@ -22,6 +23,7 @@ from django.core.mail import send_mail
 from django.core.paginator import Paginator
 from django.core.cache import cache
 from django.db.models import F, Sum
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
@@ -43,6 +45,8 @@ from .models import (
     ItemPrice,
     ShoppingListItem,
 )
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +74,7 @@ ASIAN_GROCERY_STORE_URL = "https://asiangrocery.store.link/"
 # this list small and explicit so unrelated products are never pulled in.
 SEARCH_SYNONYM_GROUPS = (
     ("atta", "aata", "ata", "aatta", "wheat flour", "whole wheat flour", "chakki atta", "आटा"),
-    ("poha", "flattened rice", "aval"),
+    ("poha", "flattened rice", "aval", "powa"),
     ("sooji", "rava", "semolina"),
     ("chickpea", "chickpeas"),
     ("dhania", "coriander", "cilantro"),
@@ -904,6 +908,59 @@ def expense_calculator(request):
             "total_amount": total_amount,
         },
     )
+
+
+@login_required
+def export_expenses_excel(request):
+    selected_month = request.GET.get("month", "")
+    expenses = Expense.objects.all()
+    filename_suffix = "all"
+
+    if selected_month:
+        try:
+            year, month = (int(part) for part in selected_month.split("-"))
+            expenses = expenses.filter(date__year=year, date__month=month)
+            filename_suffix = selected_month
+        except (TypeError, ValueError):
+            selected_month = ""
+
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "Expenses"
+    worksheet.append(["Date", "Shop name", "Amount (€)"])
+
+    header_fill = PatternFill("solid", fgColor="F97316")
+    for cell in worksheet[1]:
+        cell.font = Font(color="FFFFFF", bold=True)
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="center")
+
+    for expense in expenses:
+        worksheet.append([expense.date, expense.shop_name, float(expense.amount)])
+
+    total_row = worksheet.max_row + 2
+    worksheet.cell(total_row, 2, "Total")
+    worksheet.cell(total_row, 3, f"=SUM(C2:C{total_row - 2})")
+    worksheet.cell(total_row, 2).font = Font(bold=True)
+    worksheet.cell(total_row, 3).font = Font(bold=True)
+
+    worksheet.freeze_panes = "A2"
+    worksheet.column_dimensions["A"].width = 14
+    worksheet.column_dimensions["B"].width = 32
+    worksheet.column_dimensions["C"].width = 16
+    for row in worksheet.iter_rows(min_row=2, max_row=worksheet.max_row, min_col=1, max_col=3):
+        row[0].number_format = "DD MMM YYYY"
+        row[2].number_format = '€#,##0.00'
+
+    output = BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    response = HttpResponse(
+        output.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = f'attachment; filename="grocerly-expenses-{filename_suffix}.xlsx"'
+    return response
 
 
 @login_required

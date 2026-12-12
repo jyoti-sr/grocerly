@@ -248,6 +248,7 @@
                 {%endif %}
                 <div class="filter-form">
                     <a class="button" href="{% url 'expense_calculator' %}?show=1">Show all previous expenses</a>
+                    <a class="button" href="{% url 'export_expenses_excel' %}{% if selected_month %}?month={{ selected_month }}{% endif %}">Export Excel</a>
                     <form method="GET" class="filter-form">
                         <input type="hidden" name="show" value="1">
                         <div class="field"><label for="month">Filter by month</label><input id="month" type="month"

@@ -19,6 +19,7 @@ urlpatterns = [
     path("grocery-products/delete/<int:product_id>/", views.delete_grocery_product, name="delete_grocery_product"),
     path("my-shopping-list/", views.my_shopping_list, name="my_shopping_list"),
     path("expenses/", views.expense_calculator, name="expense_calculator"),
+    path("expenses/export/", views.export_expenses_excel, name="export_expenses_excel"),
     path("expenses/<int:expense_id>/edit/", views.edit_expense, name="edit_expense"),
     path("compare/", views.compare_prices, name="compare_prices"),
 ]
