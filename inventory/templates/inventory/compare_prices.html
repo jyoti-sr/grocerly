@@ -331,6 +331,7 @@
                 <a href="{% url 'my_shopping_list' %}">☷ My Shopping List</a>
                 <a href="{% url 'expense_calculator' %}">💷 Expense Calculator</a>
                 <a href="{% url 'compare_prices' %}" class="active">🔎 Compare</a>
+                <a href="{% url 'medicine_finder' %}">Medicine Finder</a>
                 <a href="{% url 'logout' %}">Log out</a>
             </nav>
         </aside>
@@ -363,8 +364,11 @@
                     {% comment %}
                     <strong>Listings matching "{{ product_name }}"</strong>
                     {% if matches %}
-                    {% if lowest_price %}<div class="winner">Lowest available price: {{ lowest_price.store }} — €{{
-                        lowest_price.price|floatformat:2 }} for {{ lowest_price.name }}</div>{% endif %}
+                    {% if lowest_price %}
+                    <div class="winner">Lowest available price: {{ lowest_price.store }} — €{{lowest_price.price|floatformat:2 }} 
+                        for {{ lowest_price.name }}
+                    </div>
+                    {% endif %}
                     {% for match in matches %}
                     <div class="price{% if match.is_lowest %} lowest{% endif %}">
                         <span><span class="store">{{ match.store }}</span><a href="{{ match.url }}" target="_blank"
@@ -385,8 +389,10 @@
                 <div class="result">
                     <strong>Listings matching "{{ product_name }}"</strong>
                     {% if comparison_rows %}
-                    {% if lowest_price %}<div class="winner">Lowest available price: {{ lowest_price.store }} — €{{
-                        lowest_price.price|floatformat:2 }} for {{ lowest_price.name }}</div>{% endif %}
+                    {% if lowest_price %}<div class="winner">Lowest available price: 
+                        {{ lowest_price.store }} — €{{lowest_price.price|floatformat:2 }} for {{ lowest_price.name }}
+                    </div>
+                    {% endif %}
                     <table class="comparison">
                         <thead>
                             <tr>

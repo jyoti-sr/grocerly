@@ -377,6 +377,7 @@
                 <a href="{% url 'my_shopping_list' %}" class="active">My Shopping List</a>
                 <a href="{% url 'expense_calculator' %}">💷 Expense Calculator</a>
                 <a href="{% url 'compare_prices' %}">🔎 Compare</a>
+                <a href="{% url 'medicine_finder' %}">💊 Medicine Finder</a>
                 <a href="{% url 'logout' %}">Log out</a>
             </nav>
         </aside>
@@ -395,7 +396,7 @@
                     <h2 style="margin:0;">Your Shopping Items</h2>
                     <a href="{% url 'shopping_list' %}"
                         style="background:#f97316; color:white; padding:10px 15px; border-radius:6px; text-decoration:none; font-size:13px; font-weight:bold;">
-                        + Grocery Catalogue
+                        + from Grocery Catalogue
                     </a>
                 </div>
 
@@ -406,6 +407,17 @@
                     {{ form.unit }}
                     <button type="submit">+ Add Item</button>
                     <button type="submit" name="clear_shopping_list" value="1" formnovalidate onclick="return confirm('Clear every item from Your Shopping Items?')">Clear all</button>
+                </form>
+                <form method="GET" style="display:flex; gap:8px; flex-wrap:wrap; margin:12px 0;">
+                    <input type="search" name="search" value="{{ search_query }}" placeholder="Search shopping items..."
+                        style="flex:1; min-width:180px; padding:8px; border:1px solid #ddd; border-radius:6px;">
+                    <button type="submit">Search</button>
+                    {% if search_query %}
+                    <a href="{% url 'my_shopping_list' %}"
+                        style="padding:8px 12px; background:#eee; color:#333; border-radius:6px; text-decoration:none; font-size:13px;">
+                        Clear
+                    </a>
+                    {% endif %}
                 </form>
 
                 {% if messages %}
@@ -510,6 +522,9 @@
                         <button id="save-prices-button" class="save-prices-button" type="submit" name="save_prices" value="1">Calculate</button>
                         <button class="clear-all-button" type="submit" name="clear_calculator" value="1" formnovalidate onclick="return confirm('Clear every calculator item? Your shopping list will remain unchanged.')">Clear calculator</button>
                     </div>
+                    <label style="display:block; margin-top:16px; font-size:13px; color:#555;">Shop name
+                        <input type="text" name="shop_name" placeholder="e.g. Tesco" style="display:block; width:100%; margin-top:5px; padding:8px; border:1px solid #ddd; border-radius:6px;">
+                    </label>
                     <button class="save-bill-button" type="submit" name="save_as_bill" value="1">Save as bill</button>
                     {% else %}
                     <p style="font-size:13px; color:#777;">Add shopping-list items to calculate a total.</p>

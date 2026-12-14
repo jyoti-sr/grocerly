@@ -11,7 +11,7 @@ from difflib import SequenceMatcher
 from html import unescape
 from io import BytesIO
 from urllib.error import HTTPError, URLError
-from urllib.parse import unquote, urljoin
+from urllib.parse import quote_plus, unquote, urljoin
 from urllib.request import Request, urlopen
 
 from django.conf import settings
@@ -71,6 +71,15 @@ DESI_GROCERY_CATALOGUE_URL = "https://desigrocery.ie/category/all?location=2"
 DESI_GROCERY_PRODUCTS_URL = "https://api.desigrocery.ie/api/store/products/?location=2"
 ASIAN_GROCERY_STORE_URL = "https://asiangrocery.store.link/"
 
+# Ireland-only retailers. Delivery policies change often, so an unknown
+# threshold is deliberately shown as "Check retailer" instead of guessed.
+MEDICINE_RETAILERS = (
+    {"name": "HP Nutrition", "search_url": "https://www.hpnutrition.ie/index.php?route=product/search&search={query}", "delivery": "Yes", "store_type": "Online + store", "free_delivery": "€90", "irish": True},
+    {"name": "McCauley Pharmacy", "search_url": "https://www.mccauley.ie/catalogsearch/result/?q={query}", "delivery": "Yes", "store_type": "Online + stores", "free_delivery": "Check retailer", "irish": True},
+    {"name": "Discount Supplements Ireland", "search_url": "https://www.discountsupplements.ie/search?search={query}", "delivery": "Yes", "store_type": "Online store", "free_delivery": "€75", "irish": True},
+    {"name": "Chemist Warehouse Ireland", "search_url": "https://www.chemistwarehouse.ie/", "delivery": "No — store only", "store_type": "Offline stores", "free_delivery": "Not applicable", "irish": True, "searchable": False},
+)
+
 # One search term can have several legitimate spellings or descriptions.  Keep
 # this list small and explicit so unrelated products are never pulled in.
 SEARCH_SYNONYM_GROUPS = (
@@ -82,6 +91,20 @@ SEARCH_SYNONYM_GROUPS = (
     ("curd", "yogurt", "yoghurt"),
     ("chana", "kaala chana"),
     ("lentil", "daal"),
+    ("fennel seeds", "saunf", "sounf", "Fennel /saunf"),
+)
+
+# Medicine Finder uses its own medically equivalent search terms. These stay
+# separate from grocery synonyms, and only expand a product-name search; they
+# never make a clinical recommendation or replace pharmacist advice.
+MEDICINE_SYNONYM_GROUPS = (
+    ("paracetamol", "acetaminophen"),
+    ("ibuprofen", "nurofen"),
+    ("cetirizine", "zyrtec"),
+    ("loratadine", "clarityn"),
+    ("omeprazole", "losec"),
+    ("vitamin d", "vitamin d3", "cholecalciferol"),
+    ("oral rehydration salts", "ors", "dioralyte"),
 )
 ATTA_NON_FLOUR_TERMS = {
     "maggi", "masala", "noodle", "noodles", "snack", "chips", "biscuit", "biscuits",
@@ -99,12 +122,12 @@ def _search_tokens(value):
     return [_normalize_for_search(term) for term in re.findall(r"[\w]+", value)]
 
 
-def _query_variants(query):
+def _query_variants(query, synonym_groups=SEARCH_SYNONYM_GROUPS):
     """Return the entered phrase plus its known synonym phrases."""
     query_tokens = _search_tokens(query)
     query_key = " ".join(query_tokens)
     variants = [query_tokens]
-    for group in SEARCH_SYNONYM_GROUPS:
+    for group in synonym_groups:
         normalised_group = [" ".join(_search_tokens(term)) for term in group]
         if query_key in normalised_group:
             variants.extend(_search_tokens(term) for term in group)
@@ -138,8 +161,8 @@ def _fuzzy_token_match(query_token, product_tokens):
     )
 
 
-def _product_matches_search(product_name, query):
-    query_variants = _query_variants(query)
+def _product_matches_search(product_name, query, synonym_groups=SEARCH_SYNONYM_GROUPS):
+    query_variants = _query_variants(query, synonym_groups)
     if not query_variants or not query_variants[0]:
         return False
 
@@ -161,6 +184,48 @@ def _product_matches_search(product_name, query):
         term in product_tokens or _fuzzy_token_match(term, product_tokens)
         for term in entered_terms
     )
+
+
+def _medicine_matches_search(product_name, query):
+    """Match medicine names with safe medicine synonyms and close typos."""
+    return _product_matches_search(product_name, query, MEDICINE_SYNONYM_GROUPS)
+
+
+def _medicine_comparison_key(product_name):
+    """Match the same medicine across retailers without mixing strengths/packs."""
+    value = _normalize_for_search(product_name)
+    value = value.replace("&", " and ").replace("+", " plus ")
+    value = re.sub(r"\b(tab|tabs|tablet)\b", "tablets", value)
+    value = re.sub(r"\b(cap|caps|capsule)\b", "capsules", value)
+    value = re.sub(r"(\d+)\s+(iu|mg|mcg|g|ml)\b", r"\1\2", value)
+    value = re.sub(r"[^\w]+", " ", value)
+    return " ".join(token for token in value.split() if token not in {"the", "for", "with"})
+
+
+def _build_medicine_comparison_rows(listings, store_names):
+    grouped = {}
+    for listing in listings:
+        key = _medicine_comparison_key(listing["name"])
+        group = grouped.setdefault(key, {"name": listing["name"], "by_store": {}})
+        existing = group["by_store"].get(listing["store"])
+        if existing is None or listing["price"] < existing["price"]:
+            group["by_store"][listing["store"]] = listing
+
+    rows = []
+    for group in grouped.values():
+        cells = [group["by_store"].get(store_name) for store_name in store_names]
+        priced_cells = [item for item in cells if item is not None]
+        if priced_cells:
+            min(priced_cells, key=lambda item: item["price"])["is_group_lowest"] = True
+        rows.append({
+            "name": group["name"],
+            "cells": cells,
+            "store_cards": [
+                {"store_name": store_name, "listing": group["by_store"].get(store_name)}
+                for store_name in store_names
+            ],
+        })
+    return sorted(rows, key=lambda row: row["name"].casefold())
 
 
 def _fetch_public_page(url):
@@ -217,6 +282,153 @@ def _find_desi_grocery_prices(product_name):
 
 def _strip_html(value):
     return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", value))).strip()
+
+
+def _walk_json_values(value):
+    """Yield nested JSON-LD objects without assuming a retailer's layout."""
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from _walk_json_values(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _walk_json_values(child)
+
+
+def _decimal_price(value):
+    try:
+        return Decimal(str(value).replace("€", "").replace(",", "").strip())
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _jsonld_products(page_html, retailer, query):
+    """Read publicly embedded Product structured data from a search page."""
+    listings = []
+    seen = set()
+    scripts = re.findall(
+        r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+        page_html,
+        re.IGNORECASE | re.DOTALL,
+    )
+    for script in scripts:
+        try:
+            data = json.loads(unescape(script).strip())
+        except (ValueError, TypeError):
+            continue
+        for item in _walk_json_values(data):
+            item_type = item.get("@type", "")
+            if isinstance(item_type, list):
+                item_type = " ".join(item_type)
+            if "product" not in str(item_type).casefold():
+                continue
+            name = str(item.get("name", "")).strip()
+            if not name or not _medicine_matches_search(name, query):
+                continue
+            offers = item.get("offers", {})
+            if isinstance(offers, list):
+                offers = offers[0] if offers else {}
+            price = _decimal_price(offers.get("price") if isinstance(offers, dict) else None)
+            product_url = item.get("url") or (offers.get("url") if isinstance(offers, dict) else "")
+            if not price or not product_url:
+                continue
+            product_url = urljoin(retailer["search_url"], str(product_url))
+            key = (name.casefold(), product_url)
+            if key in seen:
+                continue
+            seen.add(key)
+            listings.append({
+                "store": retailer["name"], "name": name, "price": price,
+                "url": product_url, "delivery": retailer["delivery"],
+                "store_type": retailer["store_type"], "free_delivery": retailer["free_delivery"],
+                "irish": retailer["irish"],
+            })
+    return listings
+
+
+def _html_product_listings(page_html, retailer, query):
+    """Fallback for retailer search pages that do not publish JSON-LD cards."""
+    listings = []
+    seen = set()
+    links = list(re.finditer(
+        r'(?P<tag><a\b[^>]*\bhref=["\'](?P<url>[^"\']+)["\'][^>]*>)(?P<name>.*?)</a>',
+        page_html,
+        re.IGNORECASE | re.DOTALL,
+    ))
+    for index, link in enumerate(links):
+        name = _strip_html(link.group("name"))
+        if not name:
+            label_match = re.search(
+                r'(?:aria-label|title)=["\'](?P<label>[^"\']+)["\']',
+                link.group("tag"),
+                re.IGNORECASE,
+            )
+            name = _strip_html(label_match.group("label")) if label_match else ""
+        if not name or len(name) > 180 or not _medicine_matches_search(name, query):
+            continue
+        # Retailer cards often contain image, title and basket links before the
+        # price. Read a small local region rather than stopping at the next
+        # anchor, otherwise H&B product prices are skipped.
+        end = min(len(page_html), link.end() + 3000)
+        card = _strip_html(page_html[link.start():end])
+        price_matches = list(re.finditer(r'(?:€|&euro;|â‚¬)\s*(\d+(?:[,.]\d{1,2})?)', card, re.IGNORECASE))
+        # Retailers often show a lower unit cost first, for example
+        # "€0.04 / 1 tablet", followed by the actual sale price "€3.95".
+        # Skip unit-price amounts and keep the first real product price. This
+        # also preserves the discounted price when an old price follows it.
+        price_match = next(
+            (
+                match for match in price_matches
+                if not re.match(r'\s*\*?\s*/\s*\d', card[match.end():])
+            ),
+            None,
+        )
+        if price_match is None:
+            continue
+        price = _decimal_price(price_match.group(1))
+        if price is None:
+            continue
+        product_url = urljoin(retailer["search_url"], unescape(link.group("url")))
+        if product_url.startswith("javascript:"):
+            continue
+        key = (name.casefold(), product_url)
+        if key in seen:
+            continue
+        seen.add(key)
+        listings.append({
+            "store": retailer["name"], "name": name, "price": price,
+            "url": product_url, "delivery": retailer["delivery"],
+            "store_type": retailer["store_type"], "free_delivery": retailer["free_delivery"],
+            "irish": True,
+        })
+    return listings
+
+
+def _find_medicine_retailer_listings(retailer, query):
+    """Fetch only a retailer's public search response and cache it briefly."""
+    # Version the key so a corrected price parser never serves an earlier
+    # cached unit price.
+    cache_key = f"medicine-search-v5:{retailer['name']}:{query.casefold()}"
+    failed_cache_key = f"medicine-search-failed-v5:{retailer['name']}:{query.casefold()}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+    previous_failure = cache.get(failed_cache_key)
+    if previous_failure:
+        raise OSError(previous_failure)
+    search_url = retailer["search_url"].format(query=quote_plus(query))
+    try:
+        page_html = _fetch_public_page(search_url)
+        listings = _jsonld_products(page_html, retailer, query)
+        if not listings:
+            listings = _html_product_listings(page_html, retailer, query)
+    except (HTTPError, URLError, TimeoutError, OSError) as error:
+        # Do not hit a retailer again on every refresh after it has rate-limited
+        # or blocked this exact search. The page will retry after ten minutes.
+        cache.set(failed_cache_key, str(error), 600)
+        raise
+    cache.set(cache_key, listings, 600)
+    return listings
 
 
 def _parse_asian_grocery_products(page_html):
@@ -513,7 +725,7 @@ def shopping_list(request):
                 "No new products added. They may already be on your list."
             )
 
-        return redirect("shopping_list")
+        return redirect("my_shopping_list")
 
     # Mark an item as complete or undo completion
     if request.method == "POST" and "complete_id" in request.POST:
@@ -730,7 +942,31 @@ def my_shopping_list(request):
         catalogue_added_count = 0
         invalid_count = 0
         valid_units = {value for value, _ in SHOPPING_UNIT_CHOICES}
-        for item in ShoppingListItem.objects.filter(in_calculator=True):
+        calculator_items = list(ShoppingListItem.objects.filter(in_calculator=True))
+        shop_name = request.POST.get("shop_name", "").strip()
+        expense_total = Decimal("0")
+        invalid_price_count = 0
+
+        for item in calculator_items:
+            raw_price = request.POST.get(f"price_{item.id}", "").strip()
+            raw_quantity = request.POST.get(f"quantity_{item.id}", "").strip()
+            try:
+                unit_price = Decimal(raw_price)
+                quantity = Decimal(raw_quantity)
+                if unit_price < 0 or quantity < 0:
+                    raise InvalidOperation
+                expense_total += unit_price * quantity
+            except (InvalidOperation, ValueError):
+                invalid_price_count += 1
+
+        if not shop_name:
+            messages.error(request, "Enter the shop name before saving the bill.")
+            return redirect("my_shopping_list")
+        if invalid_price_count:
+            messages.error(request, "Enter a valid price and quantity for every calculator item before saving the bill.")
+            return redirect("my_shopping_list")
+
+        for item in calculator_items:
             category_id = request.POST.get(f"category_{item.id}", "").strip()
             category = Category.objects.filter(id=category_id).first() if category_id else item.category
             if category is None:
@@ -793,6 +1029,16 @@ def my_shopping_list(request):
             messages.success(
                 request,
                 f"Added {catalogue_added_count} new item(s) to the Grocery Catalogue."
+            )
+        if added_count and not invalid_count:
+            Expense.objects.create(
+                date=timezone.localdate(),
+                shop_name=shop_name,
+                amount=expense_total,
+            )
+            messages.success(
+                request,
+                f"Expense of €{expense_total:.2f} saved for {shop_name}."
             )
         if invalid_count:
             messages.error(request, "Some items were skipped because their quantity, unit, or expiry date was invalid.")
@@ -880,14 +1126,21 @@ def my_shopping_list(request):
     else:
         form = ShoppingListItemForm()
 
-    shopping_items = ShoppingListItem.objects.all()
+    # Filter only the visible shopping list. Calculator rows retain all items,
+    # so searching never removes entered calculator prices.
+    search_query = request.GET.get("search", "").strip()
+    all_shopping_items = ShoppingListItem.objects.all()
+    shopping_items = all_shopping_items
+    if search_query:
+        shopping_items = shopping_items.filter(name__icontains=search_query)
+
     saved_prices = {
         price.normalized_name: price.unit_price
         for price in ItemPrice.objects.all()
     }
-    for item in shopping_items:
+    for item in all_shopping_items:
         item.saved_unit_price = saved_prices.get(item.name.strip().casefold())
-    calculator_items = [item for item in shopping_items if item.in_calculator]
+    calculator_items = [item for item in all_shopping_items if item.in_calculator]
 
     return render(
         request,
@@ -898,6 +1151,7 @@ def my_shopping_list(request):
             "calculator_items": calculator_items,
             "unit_choices": SHOPPING_UNIT_CHOICES,
             "categories": Category.objects.all(),
+            "search_query": search_query,
         }
     )
 
@@ -995,6 +1249,75 @@ def export_expenses_excel(request):
         f'attachment; filename="grocerly-expenses-{filename_suffix}-{export_date}.xlsx"'
     )
     return response
+
+
+@login_required
+def medicine_finder(request):
+    product_name = request.GET.get("product", "").strip()
+    listings = []
+    unavailable_retailers = []
+    online_retailers = [retailer for retailer in MEDICINE_RETAILERS if retailer.get("searchable", True)]
+    store_names = [
+        "HP Nutrition",
+        "Discount Supplements Ireland",
+        "McCauley Pharmacy",
+    ]
+    comparison_rows = []
+    retailer_sections = []
+
+    if product_name:
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            futures = {
+                executor.submit(_find_medicine_retailer_listings, retailer, product_name): retailer
+                for retailer in online_retailers
+            }
+            for future in as_completed(futures):
+                retailer = futures[future]
+                try:
+                    listings.extend(future.result())
+                except (HTTPError, URLError, TimeoutError, OSError, ValueError) as error:
+                    logger.warning("Medicine Finder lookup failed for %s: %s", retailer["name"], error)
+                    unavailable_retailers.append(retailer["name"])
+                except Exception:
+                    logger.exception("Unexpected Medicine Finder lookup failure for %s", retailer["name"])
+                    unavailable_retailers.append(retailer["name"])
+
+        listings.sort(key=lambda item: (not item["irish"], item["price"], item["store"], item["name"]))
+        if listings:
+            lowest_price = listings[0]
+            lowest_price["is_lowest"] = True
+            comparison_rows = _build_medicine_comparison_rows(listings, store_names)
+            retailer_sections = [
+                {
+                    "name": store_name,
+                    "listings": sorted(
+                        (item for item in listings if item["store"] == store_name),
+                        key=lambda item: (item["name"].casefold(), item["price"]),
+                    ),
+                }
+                for store_name in store_names
+            ]
+        else:
+            lowest_price = None
+            logger.info("Medicine Finder returned no Irish listings for search=%r", product_name)
+    else:
+        lowest_price = None
+
+    return render(
+        request,
+        "inventory/medicine_finder.html",
+        {
+            "product_name": product_name,
+            "listings": listings,
+            "comparison_rows": comparison_rows,
+            "retailer_sections": retailer_sections,
+            "store_names": store_names,
+            "lowest_price": lowest_price,
+            "unavailable_retailers": unavailable_retailers,
+            "offline_retailers": [retailer for retailer in MEDICINE_RETAILERS if not retailer.get("searchable", True)],
+            "retailer_count": len(MEDICINE_RETAILERS),
+        },
+    )
 
 
 @login_required

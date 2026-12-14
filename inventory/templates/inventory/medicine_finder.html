@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Medicine Finder | Grocerly</title>
+    <link rel="icon" type="image/png" href="/static/inventory/favicon.png?v=6">
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: Arial, sans-serif; background: #f8f8f8; color: #222; }
+        .layout { display: flex; min-height: 100vh; }
+        .sidebar { width: 230px; background: #fff; padding: 25px 18px; border-right: 1px solid #eee; }
+        .logo { font-size: 23px; font-weight: bold; margin-bottom: 40px; }
+        .logo span { color: #f97316; }
+        .nav a { display: block; padding: 12px; margin-bottom: 8px; color: #555; text-decoration: none; border-radius: 6px; font-size: 14px; }
+        .nav a:hover, .nav a.active { background: #fff1e6; color: #f97316; }
+        .main { flex: 1; width: 100%; padding: 30px; max-width: none; }
+        h1 { margin: 0 0 8px; font-size: 25px; }
+        .intro { margin: 0 0 14px; color: #777; font-size: 13px; }
+        .card { background: #fff; border: 1px solid #eee; border-radius: 8px; padding: 22px; }
+        form { display: flex; gap: 10px; flex-wrap: wrap; }
+        input { flex: 1; min-width: 220px; border: 1px solid #ddd; border-radius: 6px; padding: 10px; font-size: 14px; }
+        button { border: 0; border-radius: 6px; background: #f97316; color: white; padding: 10px 15px; cursor: pointer; font-size: 14px; }
+        .winner { display: inline-block; margin: 14px 0 3px; padding: 9px 11px; border-radius: 6px; background: #dcfce7; color: #166534; font-size: 13px; }
+        .winner span { font-weight: bold; }
+        .notice { margin-top: 18px; padding: 10px; border-radius: 6px; color: #9a3412; background: #fff7ed; font-size: 13px; }
+        .top-notice { margin: 0 0 14px; }
+        .top-notice a.product { color: #c2410c; font-weight: bold; text-decoration: underline; }
+        table { width: 100%; border-collapse: separate; border-spacing: 0 7px; margin-top: 10px; }
+        th { padding: 7px 10px; color: #9a3412; text-align: left; font-size: 13px; }
+        thead th { background: #fff1e6; border-bottom: 1px solid #fed7aa; }
+        td { padding: 11px 10px; vertical-align: top; border: 1px solid #fed7aa; border-left: 0; background: #fffaf5; font-size: 14px; }
+        td:first-child { border-left: 4px solid #f97316; border-radius: 6px 0 0 6px; }
+        td:last-child { border-radius: 0 6px 6px 0; }
+        tr.lowest td { background: #f0fdf4; border-color: #86efac; }
+        tr.lowest td:first-child { border-left-color: #16a34a; }
+        a.product { color: #222; text-decoration: none; overflow-wrap: anywhere; word-break: break-word; }
+        a.product:hover { color: #ea580c; }
+        .amount { font-weight: bold; white-space: nowrap; color: #ea580c; }
+        .lowest .amount { color: #15803d; }
+        .lowest-price { background: #f0fdf4; }
+        .lowest-price .amount { color: #15803d; }
+        .product-divider th { padding-top: 17px; color: #222; font-size: 14px; border-bottom: 2px solid #f97316; }
+        .unavailable { color: #555; font-size: 12px; }
+        .tag { display: inline-block; border-radius: 4px; padding: 2px 5px; background: #ffedd5; color: #9a3412; font-size: 11px; }
+        .small { font-size: 12px; color: #777; margin-top: 4px; }
+        .comparison-matrix { display: none; }
+        .medicine-results { margin-top: 18px; }
+        .retailer-results { margin-top: 18px; }
+        .retailer-section { margin-top: 20px; }
+        .retailer-section h2 { margin: 0 0 9px; font-size: 16px; color: #9a3412; }
+        .medicine-product { margin-top: 18px; }
+        .medicine-product h2 { margin: 0 0 8px; font-size: 15px; color: #333; }
+        .product-number { display: inline-block; min-width: 24px; margin-right: 7px; padding: 3px 6px; border-radius: 4px; background: #ffedd5; color: #9a3412; font-size: 12px; text-align: center; }
+        .store-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .store-card { min-height: 145px; padding: 12px; border: 1px solid #fed7aa; border-left: 4px solid #f97316; border-radius: 6px; background: #fffaf5; }
+        .store-card.best { border-color: #86efac; border-left-color: #16a34a; background: #f0fdf4; }
+        .store-name { margin-bottom: 7px; color: #9a3412; font-size: 12px; font-weight: bold; }
+        .store-card .product { display: block; min-height: 38px; font-size: 14px; }
+        .store-card .amount { display: inline-block; margin: 8px 0; font-size: 16px; background: #fff1e6; border-radius: 5px; padding: 5px 8px; }
+        .store-card.best .amount { background: #dcfce7; color: #15803d; }
+        .store-details { color: #666; font-size: 12px; line-height: 1.55; }
+        .store-details strong { color: #555; font-weight: normal; }
+        .store-card.missing { border-left-color: #bbb; background: #fafafa; }
+        .product-comparison-view { display: none; }
+        @media (max-width: 700px) {
+            .layout { flex-direction: column; }
+            .sidebar { width: 100%; padding: 15px; border-right: 0; border-bottom: 1px solid #eee; }
+            .logo { margin-bottom: 15px; }
+            .nav { display: flex; flex-wrap: wrap; gap: 5px; }
+            .nav a { margin: 0; padding: 9px; }
+            .main { padding: 20px 15px; }
+            .store-grid { grid-template-columns: 1fr; }
+            .store-card { min-height: auto; }
+        }
+    </style>
+</head>
+<body>
+    <div class="layout">
+        <aside class="sidebar">
+            <div class="logo">Grocer<span>ly</span></div>
+            <nav class="nav">
+                <a href="{% url 'dashboard' %}">⌂ Dashboard</a>
+                <a href="{% url 'dashboard' %}">▦ All Inventory</a>
+                <a href="{% url 'dashboard' %}?status=low">! Low Inventory</a>
+                <a href="{% url 'dashboard' %}?status=out">↻ Restock</a>
+                <a href="{% url 'shopping_list' %}">☷ Grocery Catalogue</a>
+                <a href="{% url 'my_shopping_list' %}">☷ My Shopping List</a>
+                <a href="{% url 'expense_calculator' %}">💷 Expense Calculator</a>
+                <a href="{% url 'compare_prices' %}">🔎 Compare</a>
+                <a href="{% url 'medicine_finder' %}" class="active">💊 Medicine Finder</a>
+                <a href="{% url 'logout' %}">Log out</a>
+            </nav>
+        </aside>
+        <main class="main">
+            <h1>Medicine Finder</h1>
+            <p class="intro">Compare publicly listed Irish pharmacy prices, delivery availability, and free-delivery thresholds.</p>
+            <section class="card">
+                <div class="notice top-notice">Live price comparison is not currently available for these retailers. You can open their websites to check the product and current price directly:<br>
+                    <a class="product" href="https://www.hollandandbarrett.ie/" target="_blank" rel="noopener">Holland &amp; Barrett</a> ·
+                    <a class="product" href="https://www.boots.ie/" target="_blank" rel="noopener">Boots Ireland</a> ·
+                    <a class="product" href="https://www.mccabespharmacy.com/" target="_blank" rel="noopener">McCabes Pharmacy</a> ·
+                    <a class="product" href="https://mccormackspharmacy.ie/" target="_blank" rel="noopener">McCormack’s Pharmacy</a><br>
+                    <a class="product" href="https://lirpharmacy.com/" target="_blank" rel="noopener">Lir Pharmacy</a> ·
+                    <a class="product" href="https://healthwave.ie/" target="_blank" rel="noopener">Healthwave</a> ·
+                    <a class="product" href="https://www.rocheschemist.ie/" target="_blank" rel="noopener">Roches Chemist</a> ·
+                    <a class="product" href="https://www.hickeyspharmacies.ie/" target="_blank" rel="noopener">Hickey’s Pharmacies</a><br>
+                    <a class="product" href="https://healthmatters.ie/" target="_blank" rel="noopener">Health Matters</a> ·
+                    <a class="product" href="https://discounthealthstore.ie/" target="_blank" rel="noopener">Discount Health Store</a> ·
+                    <a class="product" href="https://www.chemistwarehouse.ie/" target="_blank" rel="noopener">Chemist Warehouse Ireland (store locations and catalogues)</a>
+                </div>
+                <form method="GET">
+                    <input type="search" name="product" value="{{ product_name }}" placeholder="e.g. paracetamol 500mg, vitamin D" required>
+                    <button type="submit">Search medicines</button>
+                </form>
+
+                {% if product_name %}
+                    {% if lowest_price %}
+                        <div class="winner">Lowest listed Irish price: <span>€{{ lowest_price.price|floatformat:2 }}</span> at {{ lowest_price.store }} — {{ lowest_price.name }}</div>
+                    {% endif %}
+
+                    {% if comparison_rows %}
+                    <div class="retailer-results">
+                        {% for section in retailer_sections %}
+                        <section class="retailer-section">
+                            <h2>{{ section.name }}</h2>
+                            {% if section.listings %}
+                            <div class="store-grid">
+                                {% for item in section.listings %}
+                                <article class="store-card{% if item.is_lowest %} best{% endif %}">
+                                    <a class="product" href="{{ item.url }}" target="_blank" rel="noopener">{{ item.name }}</a>
+                                    <span class="amount">€{{ item.price|floatformat:2 }}</span>
+                                    <div class="store-details"><strong>Home delivery:</strong> {{ item.delivery }}<br><strong>Free delivery:</strong> {{ item.free_delivery }}<br><strong>Store type:</strong> {{ item.store_type }}</div>
+                                </article>
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <p class="notice">No matching product was found at {{ section.name }}.</p>
+                            {% endif %}
+                        </section>
+                        {% endfor %}
+                    </div>
+                    <div class="medicine-results product-comparison-view">
+                        {% for row in comparison_rows %}
+                        <section class="medicine-product">
+                            <h2><span class="product-number">{{ forloop.counter }}</span>{{ row.name }}</h2>
+                            <div class="store-grid">
+                                {% for card in row.store_cards %}
+                                {% if card.listing %}
+                                <article class="store-card{% if card.listing.is_group_lowest %} best{% endif %}">
+                                    <div class="store-name">{{ card.store_name }}</div>
+                                    <a class="product" href="{{ card.listing.url }}" target="_blank" rel="noopener">{{ card.listing.name }}</a>
+                                    <span class="amount">€{{ card.listing.price|floatformat:2 }}</span>
+                                    <div class="store-details"><strong>Home delivery:</strong> {{ card.listing.delivery }}<br><strong>Free delivery:</strong> {{ card.listing.free_delivery }}<br><strong>Store type:</strong> {{ card.listing.store_type }}</div>
+                                </article>
+                                {% else %}
+                                <article class="store-card missing">
+                                    <div class="store-name">{{ card.store_name }}</div>
+                                    <span class="unavailable">Product not available</span>
+                                </article>
+                                {% endif %}
+                                {% endfor %}
+                            </div>
+                        </section>
+                        {% endfor %}
+                    </div>
+                    {% comment %}<table>
+                        <thead><tr><th>Store</th><th>Product</th><th>Price</th><th>Home delivery</th><th>Free delivery order</th><th>Store type</th></tr></thead>
+                        <tbody>
+                            {% for item in listings %}
+                            <tr{% if item.is_lowest %} class="lowest"{% endif %}>
+                                <td>{{ item.store }}</td>
+                                <td><a class="product" href="{{ item.url }}" target="_blank" rel="noopener">{{ item.name }}</a></td>
+                                <td class="amount">€{{ item.price|floatformat:2 }}</td>
+                                <td><span class="tag">{{ item.delivery }}</span></td>
+                                <td>{{ item.free_delivery }}</td>
+                                <td>{{ item.store_type }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>{% endcomment %}
+                    <table class="comparison-matrix">
+                        <thead><tr><th>Details</th>{% for store in store_names %}<th>{{ store }}</th>{% endfor %}</tr></thead>
+                        <tbody>
+                            {% for row in comparison_rows %}
+                            <tr class="product-divider"><th colspan="{{ store_names|length|add:1 }}">{{ row.name }}</th></tr>
+                            <tr><th>Product</th>{% for item in row.cells %}<td>{% if item %}<a class="product" href="{{ item.url }}" target="_blank" rel="noopener">{{ item.name }}</a>{% else %}<span class="unavailable">Product not available</span>{% endif %}</td>{% endfor %}</tr>
+                            <tr><th>Price</th>{% for item in row.cells %}<td{% if item.is_group_lowest %} class="lowest-price"{% endif %}>{% if item %}<span class="amount">€{{ item.price|floatformat:2 }}</span>{% else %}<span class="unavailable">—</span>{% endif %}</td>{% endfor %}</tr>
+                            <tr><th>Home delivery</th>{% for item in row.cells %}<td>{% if item %}<span class="tag">{{ item.delivery }}</span>{% else %}<span class="unavailable">—</span>{% endif %}</td>{% endfor %}</tr>
+                            <tr><th>Free delivery order</th>{% for item in row.cells %}<td>{% if item %}{{ item.free_delivery }}{% else %}<span class="unavailable">—</span>{% endif %}</td>{% endfor %}</tr>
+                            <tr><th>Store type</th>{% for item in row.cells %}<td>{% if item %}{{ item.store_type }}{% else %}<span class="unavailable">—</span>{% endif %}</td>{% endfor %}</tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    {% else %}
+                    <p class="notice">No public matching product price was found. Try the product brand, strength, or pack size.</p>
+                    {% endif %}
+                    {% if unavailable_retailers %}<p class="notice">Could not search right now: {{ unavailable_retailers|join:", " }}.</p>{% endif %}
+                {% else %}
+                    <p class="notice">Search across {{ retailer_count }} retailers. Public prices and delivery policies can change; always confirm on the retailer’s product page.</p>
+                {% endif %}
+            </section>
+        </main>
+    </div>
+</body>
+</html>

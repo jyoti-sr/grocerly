@@ -21,5 +21,6 @@ urlpatterns = [
     path("expenses/", views.expense_calculator, name="expense_calculator"),
     path("expenses/export/", views.export_expenses_excel, name="export_expenses_excel"),
     path("expenses/<int:expense_id>/edit/", views.edit_expense, name="edit_expense"),
+    path("medicine-finder/", views.medicine_finder, name="medicine_finder"),
     path("compare/", views.compare_prices, name="compare_prices"),
 ]
