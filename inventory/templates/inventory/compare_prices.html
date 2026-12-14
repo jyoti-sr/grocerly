@@ -327,11 +327,14 @@
             <div class="logo">Grocer<span>ly</span></div>
             <nav class="nav">
                 <a href="{% url 'dashboard' %}"> ⌂ Dashboard</a>
+                <a href="{% url 'dashboard' %}">▦ All Inventory</a>
+                <a href="{% url 'dashboard' %}?status=low">! Low Inventory</a>
+                <a href="{% url 'dashboard' %}?status=out">↻ Restock</a>
                 <a href="{% url 'shopping_list' %}">☷ Grocery Catalogue</a>
                 <a href="{% url 'my_shopping_list' %}">☷ My Shopping List</a>
                 <a href="{% url 'expense_calculator' %}">💷 Expense Calculator</a>
                 <a href="{% url 'compare_prices' %}" class="active">🔎 Compare</a>
-                <a href="{% url 'medicine_finder' %}">Medicine Finder</a>
+                <a href="{% url 'medicine_finder' %}">💊 Medicine Finder</a>
                 <a href="{% url 'logout' %}">Log out</a>
             </nav>
         </aside>

@@ -495,8 +495,10 @@
             <aside class="content-card price-calculator">
                 <h2>Price Calculator</h2>
                 <p style="font-size:13px; color:#777; margin-top:-8px;">Enter the unit price for each item.</p>
-                <form id="price-calculator-form" method="POST">
+                <form id="price-calculator-form" method="POST" data-saved-bill-total="{{ saved_bill_amount|default_if_none:'' }}">
                     {% csrf_token %}
+                    <input type="hidden" id="confirm-bill-update" name="confirm_bill_update" value="">
+                    <input type="hidden" name="bill_id" value="{{ current_bill_id|default:'' }}">
                     {% if calculator_items %}
                     <div class="calculator-table-scroll">
                     <table id="calculator-table">
@@ -525,7 +527,7 @@
                     <label style="display:block; margin-top:16px; font-size:13px; color:#555;">Shop name
                         <input type="text" name="shop_name" placeholder="e.g. Tesco" style="display:block; width:100%; margin-top:5px; padding:8px; border:1px solid #ddd; border-radius:6px;">
                     </label>
-                    <button class="save-bill-button" type="submit" name="save_as_bill" value="1">Save as bill</button>
+                    <button id="save-bill-button" class="save-bill-button" type="submit" name="save_as_bill" value="1">Save as bill</button>
                     {% else %}
                     <p style="font-size:13px; color:#777;">Add shopping-list items to calculate a total.</p>
                     <div class="calculator-total"><span>Total</span><span>€0.00</span></div>
@@ -609,6 +611,38 @@
         });
         restoreCalculatorDraft();
         updateShoppingTotal();
+
+        const calculatorForm = document.getElementById('price-calculator-form');
+        if (calculatorForm) {
+            calculatorForm.addEventListener('submit', function (event) {
+                if (!event.submitter || event.submitter.name !== 'save_as_bill') return;
+                const savedBillTotalValue = (calculatorForm.dataset.savedBillTotal || '').trim();
+                if (!savedBillTotalValue) return;
+                const savedBillTotal = Number(savedBillTotalValue);
+                if (!Number.isFinite(savedBillTotal)) return;
+
+                let incomingTotal = 0;
+                document.querySelectorAll('.price-row').forEach((row) => {
+                    const quantity = Number(row.querySelector('.quantity-input').value) || 0;
+                    const price = Number(row.querySelector('.price-input').value) || 0;
+                    incomingTotal += quantity * price;
+                });
+                const incomingCents = Math.round(incomingTotal * 100);
+                const savedCents = Math.round(savedBillTotal * 100);
+                if (incomingCents === savedCents) {
+                    alert('This bill has already been saved.');
+                    event.preventDefault();
+                    return;
+                }
+                if (incomingCents !== savedCents) {
+                    if (!confirm('This bill already has a different saved amount. Do you want to update the entry?')) {
+                        event.preventDefault();
+                        return;
+                    }
+                    document.getElementById('confirm-bill-update').value = '1';
+                }
+            });
+        }
     </script>
 </body>
 

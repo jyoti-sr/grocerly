@@ -5,6 +5,9 @@ from . import views
 urlpatterns = [
     path("register/", views.register, name="register"),
     path("login/", views.login_view, name="login"),
+    path("forgot-password/", views.forgot_password, name="forgot_password"),
+    path("forgot-password/verify/", views.verify_password_reset_code, name="verify_password_reset_code"),
+    path("forgot-password/reset/", views.reset_password, name="reset_password"),
     path("logout/", views.logout_view, name="logout"),
     path("verify-email/", views.verify_email_code, name="verify_email_code"),
     path("set-password/", views.set_password, name="set_password"),
@@ -15,6 +18,7 @@ urlpatterns = [
     path("grocery-catalogue/", views.shopping_list, name="shopping_list"),
 
     path("grocery-products/add/", views.add_grocery_product, name="add_grocery_product"),
+    path("grocery-products/category/<int:category_id>/bulk-add/", views.bulk_add_grocery_products, name="bulk_add_grocery_products"),
     path("grocery-products/edit/<int:product_id>/", views.edit_grocery_product, name="edit_grocery_product"),
     path("grocery-products/delete/<int:product_id>/", views.delete_grocery_product, name="delete_grocery_product"),
     path("my-shopping-list/", views.my_shopping_list, name="my_shopping_list"),

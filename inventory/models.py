@@ -119,6 +119,24 @@ class Expense(models.Model):
         return f"{self.shop_name} - {self.amount}"
 
 
+class SavedBill(models.Model):
+    bill_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    expense = models.OneToOneField(
+        Expense,
+        on_delete=models.CASCADE,
+        related_name="saved_bill",
+        null=True,
+        blank=True,
+    )
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    store_name = models.CharField(max_length=150)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Bill {self.bill_id} - {self.amount}"
+
+
 class EmailVerification(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -132,6 +150,20 @@ class EmailVerification(models.Model):
 
     def __str__(self):
         return f"Verification for {self.user.email}"
+
+
+class PasswordResetCode(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="password_reset_code",
+    )
+    code = models.CharField(max_length=6)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Password reset for {self.user.email}"
 
 
 class ItemPrice(models.Model):

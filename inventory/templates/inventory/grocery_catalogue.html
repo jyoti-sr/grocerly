@@ -120,6 +120,53 @@
             border-color: #f97316;
         }
 
+        .category-heading {
+            display: grid;
+            grid-template-columns: 1fr 158px;
+            align-items: center;
+            min-height: 34px;
+            margin-bottom: 14px;
+        }
+
+        .category-heading h3 {
+            margin: 0;
+        }
+
+        .category-section + .category-section {
+            border-top: 1px solid #f1f1f1;
+            padding-top: 20px;
+        }
+
+        .category-add-details {
+            margin: 0;
+            justify-self: end;
+        }
+
+        .category-add-details summary {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 158px;
+            height: 32px;
+            background: #fff1e6;
+            color: #c2410c;
+            border: 1px solid #fed7aa;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            list-style: none;
+        }
+
+        .category-add-details summary::-webkit-details-marker {
+            display: none;
+        }
+
+        @media (max-width: 500px) {
+            .category-heading {
+                grid-template-columns: minmax(0, 1fr) 158px;
+            }
+        }
+
         @media (max-width: 700px) {
             .layout {
                 flex-direction: column;
@@ -213,8 +260,23 @@
                         </div>
 
                         {% for category in grocery_categories %}
-                        <div style="margin-top:20px;">
-                            <h3>{{ category.name }}</h3>
+                        <div class="category-section" style="margin-top:20px;">
+                            <div class="category-heading">
+                                <h3>{{ category.name }}</h3>
+                                <details class="category-add-details">
+                                    <summary>
+                                        + Add more products
+                                    </summary>
+                                    <div style="margin-top:8px; padding:10px; border:1px solid #fed7aa; border-radius:6px; background:#fff7ed; max-width:360px;">
+                                        <label style="font-size:12px; margin-bottom:5px;">Product names</label>
+                                        <div id="bulk-product-fields-{{ category.id }}">
+                                            <input name="product_names_{{ category.id }}" placeholder="e.g. Buttermilk" style="width:100%; padding:8px; border:1px solid #ddd; border-radius:5px;">
+                                        </div>
+                                        <button type="button" onclick="addBulkProductField('{{ category.id }}')" style="margin-top:7px; background:none; color:#ea580c; border:none; padding:0; cursor:pointer; font-size:12px;">+ Add another product</button>
+                                        <button type="submit" formaction="{% url 'bulk_add_grocery_products' category.id %}" formmethod="POST" style="margin-top:8px; background:#f97316; color:white; border:none; padding:8px 12px; border-radius:5px; cursor:pointer; font-size:12px;">Add products</button>
+                                    </div>
+                                </details>
+                            </div>
                             <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:16px;">
                                 {% for product in grocery_products %}
                                 {% if product.category_id == category.id %}
@@ -260,6 +322,17 @@
         </main>
 
     </div>
+    <script>
+        function addBulkProductField(categoryId) {
+            const fields = document.getElementById(`bulk-product-fields-${categoryId}`);
+            const input = document.createElement('input');
+            input.name = `product_names_${categoryId}`;
+            input.placeholder = 'Another product';
+            input.style.cssText = 'width:100%; padding:8px; border:1px solid #ddd; border-radius:5px; margin-top:6px;';
+            fields.appendChild(input);
+            input.focus();
+        }
+    </script>
 </body>
 
 </html>

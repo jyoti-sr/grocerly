@@ -22,6 +22,7 @@ from django.contrib.auth.forms import AuthenticationForm
 from django.core.mail import send_mail
 from django.core.paginator import Paginator
 from django.core.cache import cache
+from django.db import IntegrityError
 from django.db.models import F, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -32,6 +33,8 @@ from .forms import (
     ExpenseForm,
     GroceryProductForm,
     InventoryItemForm,
+    PasswordResetCodeForm,
+    PasswordResetRequestForm,
     RegisterForm,
     SetPasswordForm,
     ShoppingListItemForm,
@@ -44,6 +47,8 @@ from .models import (
     GroceryProduct,
     InventoryItem,
     ItemPrice,
+    PasswordResetCode,
+    SavedBill,
     ShoppingListItem,
 )
 from openpyxl import Workbook
@@ -774,6 +779,46 @@ def shopping_list(request):
         }
     )
 
+
+@login_required
+def bulk_add_grocery_products(request, category_id):
+    """Add one or more catalogue products to the category selected on screen."""
+    if request.method != "POST":
+        return redirect("shopping_list")
+
+    category = get_object_or_404(Category, id=category_id)
+    submitted_names = [
+        name.strip()
+        for name in request.POST.getlist(f"product_names_{category.id}")
+        if name.strip()
+    ]
+    unique_names = []
+    seen_names = set()
+    for name in submitted_names:
+        normalized_name = name.casefold()
+        if normalized_name not in seen_names:
+            unique_names.append(name)
+            seen_names.add(normalized_name)
+
+    existing_names = {
+        name.casefold() for name in GroceryProduct.objects.values_list("name", flat=True)
+    }
+    new_products = [
+        GroceryProduct(name=name, category=category, default_unit="pcs")
+        for name in unique_names
+        if name.casefold() not in existing_names
+    ]
+    GroceryProduct.objects.bulk_create(new_products)
+
+    if new_products:
+        messages.success(request, f"Added {len(new_products)} product(s) to {category.name}.")
+    if len(new_products) != len(unique_names):
+        messages.info(request, "Products already in the catalogue were skipped.")
+    if not submitted_names:
+        messages.error(request, "Enter at least one product name.")
+    return redirect("shopping_list")
+
+
 @login_required
 def add_grocery_product(request):
     if request.method == "POST":
@@ -934,6 +979,7 @@ def my_shopping_list(request):
 
     if request.method == "POST" and "clear_calculator" in request.POST:
         ShoppingListItem.objects.filter(in_calculator=True).update(in_calculator=False)
+        request.session.pop("shopping_bill_id", None)
         messages.success(request, "Calculator cleared. Your shopping list is unchanged.")
         return redirect("my_shopping_list")
 
@@ -964,6 +1010,44 @@ def my_shopping_list(request):
             return redirect("my_shopping_list")
         if invalid_price_count:
             messages.error(request, "Enter a valid price and quantity for every calculator item before saving the bill.")
+            return redirect("my_shopping_list")
+
+        posted_bill_id = request.POST.get("bill_id") or request.session.get("shopping_bill_id")
+        try:
+            bill_id = uuid.UUID(str(posted_bill_id))
+        except (TypeError, ValueError, AttributeError):
+            bill_id = uuid.uuid4()
+        request.session["shopping_bill_id"] = str(bill_id)
+
+        # Claim the unique bill ID before writing anything. A second click or
+        # concurrent request will therefore see the existing bill and stop.
+        try:
+            saved_bill, bill_claimed = SavedBill.objects.get_or_create(
+                bill_id=bill_id,
+                defaults={"amount": expense_total, "store_name": shop_name},
+            )
+        except IntegrityError:
+            saved_bill = SavedBill.objects.get(bill_id=bill_id)
+            bill_claimed = False
+
+        if not bill_claimed:
+            if saved_bill.expense is None:
+                messages.info(request, "This bill is already being saved. Please wait.")
+                return redirect("my_shopping_list")
+            if saved_bill.amount == expense_total:
+                messages.info(request, "This bill has already been saved.")
+                return redirect("my_shopping_list")
+            if request.POST.get("confirm_bill_update") != "1":
+                messages.warning(request, "This bill has a different total. Confirm whether you want to update the existing expense entry.")
+                return redirect("my_shopping_list")
+
+            saved_bill.expense.amount = expense_total
+            saved_bill.expense.shop_name = shop_name
+            saved_bill.expense.save(update_fields=["amount", "shop_name"])
+            saved_bill.amount = expense_total
+            saved_bill.store_name = shop_name
+            saved_bill.save(update_fields=["amount", "store_name", "updated_at"])
+            messages.success(request, f"Existing expense updated to €{expense_total:.2f}.")
             return redirect("my_shopping_list")
 
         for item in calculator_items:
@@ -1031,17 +1115,27 @@ def my_shopping_list(request):
                 f"Added {catalogue_added_count} new item(s) to the Grocery Catalogue."
             )
         if added_count and not invalid_count:
-            Expense.objects.create(
+            expense = Expense.objects.create(
                 date=timezone.localdate(),
                 shop_name=shop_name,
                 amount=expense_total,
+            )
+            saved_bill.expense = expense
+            saved_bill.amount = expense_total
+            saved_bill.store_name = shop_name
+            saved_bill.save(
+                update_fields=["expense", "amount", "store_name", "updated_at"]
             )
             messages.success(
                 request,
                 f"Expense of €{expense_total:.2f} saved for {shop_name}."
             )
         if invalid_count:
+            if saved_bill.expense is None:
+                saved_bill.delete()
             messages.error(request, "Some items were skipped because their quantity, unit, or expiry date was invalid.")
+        elif not added_count and saved_bill.expense is None:
+            saved_bill.delete()
         return redirect("my_shopping_list")
 
     if request.method == "POST" and "delete_calculator_id" in request.POST:
@@ -1141,6 +1235,14 @@ def my_shopping_list(request):
     for item in all_shopping_items:
         item.saved_unit_price = saved_prices.get(item.name.strip().casefold())
     calculator_items = [item for item in all_shopping_items if item.in_calculator]
+    current_bill_id = request.session.get("shopping_bill_id")
+    if calculator_items and not current_bill_id:
+        current_bill_id = str(uuid.uuid4())
+        request.session["shopping_bill_id"] = current_bill_id
+
+    saved_bill_amount = None
+    if current_bill_id:
+        saved_bill_amount = SavedBill.objects.filter(bill_id=current_bill_id).values_list("amount", flat=True).first()
 
     return render(
         request,
@@ -1152,12 +1254,28 @@ def my_shopping_list(request):
             "unit_choices": SHOPPING_UNIT_CHOICES,
             "categories": Category.objects.all(),
             "search_query": search_query,
+            "saved_bill_amount": saved_bill_amount,
+            "current_bill_id": current_bill_id,
         }
     )
 
 
 @login_required
 def expense_calculator(request):
+    if request.method == "POST" and "delete_selected" in request.POST:
+        expense_ids = [value for value in request.POST.getlist("expense_ids") if value.isdigit()]
+        if expense_ids:
+            deleted_count, _ = Expense.objects.filter(id__in=expense_ids).delete()
+            messages.success(request, f"Deleted {deleted_count} expense(s).")
+        else:
+            messages.error(request, "Select at least one expense to delete.")
+
+        selected_month = request.POST.get("selected_month", "")
+        redirect_url = reverse("expense_calculator") + "?show=1"
+        if selected_month:
+            redirect_url += f"&month={selected_month}"
+        return redirect(redirect_url)
+
     if request.method == "POST":
         form = ExpenseForm(request.POST)
         if form.is_valid():
@@ -1212,7 +1330,7 @@ def export_expenses_excel(request):
     workbook = Workbook()
     worksheet = workbook.active
     worksheet.title = "Expenses"
-    worksheet.append(["Date", "Shop name", "Amount (€)"])
+    worksheet.append(["Date", "Store name", "Amount (€)"])
 
     header_fill = PatternFill("solid", fgColor="F97316")
     for cell in worksheet[1]:
@@ -1558,6 +1676,110 @@ def login_view(request):
         login(request, form.get_user())
         return redirect(request.GET.get("next") or "dashboard")
     return render(request, "inventory/login.html", {"form": form})
+
+
+def _send_password_reset_email(reset_code):
+    recipient = reset_code.user.email
+    logger.info("Sending password reset code recipient=%s", _mask_email(recipient))
+    try:
+        send_mail(
+            "Reset your Grocerly password",
+            (
+                f"Your password reset code is: {reset_code.code}\n\n"
+                "Enter this code on the Grocerly password reset page.\n\n"
+                "This code expires in 15 minutes."
+            ),
+            settings.DEFAULT_FROM_EMAIL,
+            [recipient],
+            fail_silently=False,
+        )
+    except Exception:
+        logger.exception("Password reset email failed recipient=%s", _mask_email(recipient))
+        raise
+    logger.info("Password reset email accepted by backend recipient=%s", _mask_email(recipient))
+
+
+def forgot_password(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+
+    if request.method == "POST":
+        form = PasswordResetRequestForm(request.POST)
+        if form.is_valid():
+            email = form.cleaned_data["email"].lower()
+            User = get_user_model()
+            user = User.objects.filter(email__iexact=email, is_active=True).first()
+            if user:
+                reset_code, _ = PasswordResetCode.objects.update_or_create(
+                    user=user,
+                    defaults={
+                        "code": f"{secrets.randbelow(1_000_000):06d}",
+                        "expires_at": timezone.now() + timedelta(minutes=15),
+                    },
+                )
+                _send_password_reset_email(reset_code)
+                request.session["password_reset_email"] = user.email
+                logger.info("Password reset code generated email=%s", _mask_email(email))
+            else:
+                logger.info("Password reset requested for unknown email=%s", _mask_email(email))
+
+            # Do not reveal whether an email address has an account.
+            messages.success(request, "If an account exists for this email, a reset code has been sent.")
+            return redirect("verify_password_reset_code")
+    else:
+        form = PasswordResetRequestForm()
+    return render(request, "inventory/forgot_password.html", {"form": form})
+
+
+def verify_password_reset_code(request):
+    email = request.session.get("password_reset_email")
+    if not email:
+        messages.error(request, "Start the password reset process again.")
+        return redirect("forgot_password")
+
+    if request.method == "POST":
+        form = PasswordResetCodeForm(request.POST)
+        if form.is_valid():
+            reset_code = PasswordResetCode.objects.filter(
+                user__email__iexact=email,
+                code=form.cleaned_data["code"],
+                expires_at__gte=timezone.now(),
+            ).select_related("user").first()
+            if reset_code:
+                request.session["password_reset_user_id"] = reset_code.user_id
+                messages.success(request, "Code verified. Choose a new password.")
+                return redirect("reset_password")
+            form.add_error("code", "This code is invalid or has expired.")
+            logger.warning("Password reset code rejected email=%s", _mask_email(email))
+    else:
+        form = PasswordResetCodeForm()
+    return render(request, "inventory/verify_password_reset.html", {"form": form})
+
+
+def reset_password(request):
+    user_id = request.session.get("password_reset_user_id")
+    User = get_user_model()
+    user = User.objects.filter(id=user_id, is_active=True).first()
+    if user is None or not PasswordResetCode.objects.filter(
+        user=user, expires_at__gte=timezone.now()
+    ).exists():
+        messages.error(request, "Verify your reset code before choosing a new password.")
+        return redirect("forgot_password")
+
+    if request.method == "POST":
+        form = SetPasswordForm(request.POST)
+        if form.is_valid():
+            user.set_password(form.cleaned_data["password"])
+            user.save(update_fields=["password"])
+            PasswordResetCode.objects.filter(user=user).delete()
+            request.session.pop("password_reset_user_id", None)
+            request.session.pop("password_reset_email", None)
+            messages.success(request, "Password updated. You can now log in.")
+            logger.info("Password reset completed user_id=%s", user.id)
+            return redirect("login")
+    else:
+        form = SetPasswordForm()
+    return render(request, "inventory/reset_password.html", {"form": form})
 
 
 def logout_view(request):

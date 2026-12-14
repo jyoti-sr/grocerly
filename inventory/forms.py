@@ -82,14 +82,69 @@ class GroceryProductForm(forms.ModelForm):
 
 
 class ExpenseForm(forms.ModelForm):
+    STORE_CHOICES = (
+        ("Lidl", "Lidl"),
+        ("Dunnes", "Dunnes"),
+        ("Spice Bazaar", "Spice Bazaar"),
+    )
+
+    shop_name = forms.ChoiceField(
+        label="Store name",
+        choices=(),
+    )
+    new_store_name = forms.CharField(
+        required=False,
+        label="Add new store",
+        widget=forms.TextInput(attrs={"placeholder": "Enter store name"}),
+    )
+
     class Meta:
         model = Expense
         fields = ["date", "shop_name", "amount"]
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
-            "shop_name": forms.TextInput(attrs={"placeholder": "Shop name"}),
             "amount": forms.NumberInput(attrs={"placeholder": "Amount", "step": "0.01", "min": "0"}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        saved_store_names = []
+        seen_store_names = {name.casefold() for name, _ in self.STORE_CHOICES}
+        for store_name in Expense.objects.order_by("shop_name").values_list("shop_name", flat=True).distinct():
+            cleaned_name = store_name.strip()
+            if cleaned_name and cleaned_name.casefold() not in seen_store_names:
+                saved_store_names.append((cleaned_name, cleaned_name))
+                seen_store_names.add(cleaned_name.casefold())
+
+        choices = [
+            ("", "Select a store"),
+            *self.STORE_CHOICES,
+            *saved_store_names,
+            ("__new_store__", "+ Add new Store"),
+        ]
+        existing_store = self.instance.shop_name if self.instance and self.instance.pk else ""
+        if existing_store and existing_store not in {value for value, _ in choices}:
+            choices.insert(-1, (existing_store, existing_store))
+        self.fields["shop_name"].choices = choices
+        self.order_fields(["date", "shop_name", "new_store_name", "amount"])
+
+    def clean(self):
+        cleaned_data = super().clean()
+        selected_store = cleaned_data.get("shop_name")
+        new_store = cleaned_data.get("new_store_name", "").strip()
+        if selected_store == "__new_store__":
+            if not new_store:
+                self.add_error("new_store_name", "Enter the new store name.")
+            else:
+                known_stores = {
+                    value.casefold(): value
+                    for value, _ in self.fields["shop_name"].choices
+                    if value and value != "__new_store__"
+                }
+                cleaned_data["shop_name"] = known_stores.get(new_store.casefold(), new_store)
+        elif not selected_store:
+            self.add_error("shop_name", "Select a store or add a new one.")
+        return cleaned_data
 
 
 class RegisterForm(forms.Form):
@@ -113,4 +168,12 @@ class SetPasswordForm(forms.Form):
 
 
 class VerifyCodeForm(forms.Form):
+    code = forms.CharField(min_length=6, max_length=6)
+
+
+class PasswordResetRequestForm(forms.Form):
+    email = forms.EmailField()
+
+
+class PasswordResetCodeForm(forms.Form):
     code = forms.CharField(min_length=6, max_length=6)

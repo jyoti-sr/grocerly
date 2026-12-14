@@ -108,7 +108,8 @@
             color: #555;
         }
 
-        input {
+        input,
+        select {
             padding: 9px;
             border: 1px solid #ddd;
             border-radius: 6px;
@@ -130,6 +131,19 @@
         .button.secondary {
             background: #eee;
             color: #555;
+        }
+
+        .delete-selected {
+            background: #f97316;
+            margin-left: 14px;
+        }
+
+        .export-expenses {
+            margin-left: auto;
+        }
+
+        form.filter-form {
+            flex: 1;
         }
 
         .message {
@@ -236,7 +250,8 @@
                 <form method="POST" class="expense-form">
                     {% csrf_token %}
                     <div class="field"><label for="{{ form.date.id_for_label }}">Date</label>{{ form.date }}</div>
-                    <div class="field"><label for="{{ form.shop_name.id_for_label }}">Shop name</label>{{form.shop_name}}</div>
+                    <div class="field"><label for="{{ form.shop_name.id_for_label }}">Store name</label>{{ form.shop_name }}{{ form.shop_name.errors }}</div>
+                    <div class="field" id="new-store-field" style="display:none;"><label for="{{ form.new_store_name.id_for_label }}">Add new store</label>{{ form.new_store_name }}{{ form.new_store_name.errors }}</div>
                     <div class="field"><label for="{{ form.amount.id_for_label }}">Amount</label>{{ form.amount }}</div>
                     <button type="submit">Save expense</button>
                 </form>
@@ -249,12 +264,13 @@
                 {%endif %}
                 <div class="filter-form">
                     <a class="button" href="{% url 'expense_calculator' %}?show=1">Show all previous expenses</a>
-                    <a class="button" href="{% url 'export_expenses_excel' %}{% if selected_month %}?month={{ selected_month }}{% endif %}">Export Excel</a>
                     <form method="GET" class="filter-form">
                         <input type="hidden" name="show" value="1">
                         <div class="field"><label for="month">Filter by month</label><input id="month" type="month"
                                 name="month" value="{{ selected_month }}"></div>
                         <button type="submit">Filter</button>
+                        {% if show_expenses %}<button class="delete-selected" type="submit" form="bulk-expense-delete" name="delete_selected" value="1" onclick="return confirm('Delete the selected expense entries?');">Delete Entry</button>{% endif %}
+                        <a class="button export-expenses" href="{% url 'export_expenses_excel' %}{% if selected_month %}?month={{ selected_month }}{% endif %}">Export Excel</a>
                         {% if selected_month %}<a class="button secondary"
                             href="{% url 'expense_calculator' %}?show=1">Clear filter</a>{% endif %}
                     </form>
@@ -262,17 +278,22 @@
                 {% if show_expenses %}
                 <p class="summary">Total: €{{ total_amount|floatformat:2 }}</p>
                 {% if expenses %}
+                <form id="bulk-expense-delete" method="POST">
+                    {% csrf_token %}
+                    <input type="hidden" name="selected_month" value="{{ selected_month }}">
                 <table>
                     <thead>
                         <tr>
+                            <th><input type="checkbox" id="select-all-expenses" aria-label="Select all expenses"></th>
                             <th>Date</th>
-                            <th>Shop</th>
+                            <th>Store</th>
                             <th>Amount</th>
                             <th></th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for expense in expenses %}<tr>
+                            <td><input type="checkbox" name="expense_ids" value="{{ expense.id }}" aria-label="Select {{ expense.shop_name }} expense"></td>
                             <td>{{ expense.date|date:"d M Y" }}</td>
                             <td>{{ expense.shop_name }}</td>
                             <td>€{{ expense.amount|floatformat:2 }}</td>
@@ -280,11 +301,31 @@
                         </tr>{% endfor %}
                     </tbody>
                 </table>
+                </form>
                 {% else %}<p class="empty">No expenses found for this selection.</p>{% endif %}
                 {% endif %}
             </section>
         </main>
     </div>
+    <script>
+        const selectAllExpenses = document.getElementById('select-all-expenses');
+        if (selectAllExpenses) {
+            selectAllExpenses.addEventListener('change', function () {
+                document.querySelectorAll('input[name="expense_ids"]').forEach(function (checkbox) {
+                    checkbox.checked = selectAllExpenses.checked;
+                });
+            });
+        }
+        const storeSelect = document.getElementById('{{ form.shop_name.id_for_label }}');
+        const newStoreField = document.getElementById('new-store-field');
+        if (storeSelect && newStoreField) {
+            const toggleNewStore = function () {
+                newStoreField.style.display = storeSelect.value === '__new_store__' ? 'flex' : 'none';
+            };
+            storeSelect.addEventListener('change', toggleNewStore);
+            toggleNewStore();
+        }
+    </script>
 </body>
 
 </html>

@@ -47,7 +47,8 @@
             color: #555;
         }
 
-        input {
+        input,
+        select {
             width: 100%;
             padding: 10px;
             border: 1px solid #ddd;
@@ -91,7 +92,8 @@
             <form method="POST" class="form">
                 {% csrf_token %}
                 <div><label for="{{ form.date.id_for_label }}">Date</label>{{ form.date }}</div>
-                <div><label for="{{ form.shop_name.id_for_label }}">Shop name</label>{{ form.shop_name }}</div>
+                <div><label for="{{ form.shop_name.id_for_label }}">Store name</label>{{ form.shop_name }}{{ form.shop_name.errors }}</div>
+                <div id="new-store-field" style="display:none;"><label for="{{ form.new_store_name.id_for_label }}">Add new store</label>{{ form.new_store_name }}{{ form.new_store_name.errors }}</div>
                 <div><label for="{{ form.amount.id_for_label }}">Amount</label>{{ form.amount }}</div>
                 <div class="actions">
                     <button type="submit">Save changes</button>
@@ -100,6 +102,17 @@
             </form>
         </section>
     </main>
+    <script>
+        const storeSelect = document.getElementById('{{ form.shop_name.id_for_label }}');
+        const newStoreField = document.getElementById('new-store-field');
+        if (storeSelect && newStoreField) {
+            const toggleNewStore = function () {
+                newStoreField.style.display = storeSelect.value === '__new_store__' ? 'block' : 'none';
+            };
+            storeSelect.addEventListener('change', toggleNewStore);
+            toggleNewStore();
+        }
+    </script>
 </body>
 
 </html>
