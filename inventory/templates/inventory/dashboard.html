@@ -173,6 +173,75 @@
             background: #ea580c;
         }
 
+        .action-menu {
+            position: relative;
+            display: inline-block;
+        }
+
+        .action-menu summary {
+            list-style: none;
+            width: 30px;
+            height: 30px;
+            display: grid;
+            place-items: center;
+            border: 0;
+            border-radius: 6px;
+            background: transparent;
+            color: #525252;
+            cursor: pointer;
+            font-size: 20px;
+            line-height: 1;
+        }
+
+        .action-menu summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .action-menu summary:hover,
+        .action-menu[open] summary {
+            background: #fff7ed;
+            color: #ea580c;
+        }
+
+        .action-menu-panel {
+            position: absolute;
+            z-index: 5;
+            top: calc(100% + 4px);
+            right: 0;
+            min-width: 112px;
+            padding: 4px;
+            border: 1px solid #e5e5e5;
+            border-radius: 7px;
+            background: white;
+            box-shadow: 0 8px 18px rgba(0, 0, 0, 0.12);
+        }
+
+        .action-menu-panel a,
+        .action-menu-panel button {
+            display: block;
+            width: 100%;
+            padding: 8px 9px;
+            border: 0;
+            border-radius: 4px;
+            background: transparent;
+            color: #404040;
+            cursor: pointer;
+            font: inherit;
+            font-size: 12px;
+            text-align: left;
+            text-decoration: none;
+        }
+
+        .action-menu-panel a:hover {
+            background: #fff7ed;
+            color: #c2410c;
+        }
+
+        .action-menu-panel button:hover {
+            background: #fef2f2;
+            color: #b91c1c;
+        }
+
         @media (max-width: 800px) {
             .layout {
                 flex-direction: column;
@@ -229,7 +298,6 @@
                 <a href="{% url 'dashboard' %}" class="active">⌂ Dashboard</a>
                 <a href="{% url 'dashboard' %}">▦ All Inventory</a>
                 <a href="{% url 'dashboard' %}?status=low">! Low Inventory</a>
-                <a href="{% url 'dashboard' %}?status=out">↻ Restock</a>
                 <a href="{% url 'shopping_list' %}">☷ Grocery Catalogue</a>
                 <a href="{% url 'my_shopping_list' %}">☷ Shopping List</a>
                 <a href="{% url 'expense_calculator' %}">💷 Expense Calculator</a>
@@ -414,25 +482,16 @@
                                     {% if bulk_edit %}
                                     Editing
                                     {% else %}
-                                    <div style="display:flex; align-items:center; gap:8px;">
-
-                                        <a href="{% url 'edit_product' item.id %}"
-                                            style="background:#ffedd5; color:#c2410c; padding:6px 10px; border-radius:5px; text-decoration:none; white-space:nowrap;">
-                                            Edit
-                                        </a>
-
-                                        <form method="POST" action="{% url 'delete_product' item.id %}"
-                                            style="margin:0;">
+                                    <details class="action-menu">
+                                        <summary aria-label="Actions for {{ item.name }}" title="Actions">&#8942;</summary>
+                                        <div class="action-menu-panel">
+                                            <a href="{% url 'edit_product' item.id %}">Edit</a>
+                                            <form method="POST" action="{% url 'delete_product' item.id %}">
                                             {% csrf_token %}
-
-                                            <button type="submit"
-                                                onclick="return confirm('Are you sure you want to delete this product?')"
-                                                style="background:#fee2e2; color:#b91c1c; border:0; padding:6px 10px; border-radius:5px; cursor:pointer; white-space:nowrap;">
-                                                Delete
-                                            </button>
-                                        </form>
-
-                                    </div>
+                                                <button type="submit" onclick="return confirm('Are you sure you want to delete this product?')">Delete</button>
+                                            </form>
+                                        </div>
+                                    </details>
                                     {% endif %}
                                 </td>
                             </tr>
@@ -492,6 +551,20 @@
         </main>
 
     </div>
+    <script>
+        document.querySelectorAll('.action-menu').forEach((menu) => {
+            menu.addEventListener('toggle', () => {
+                if (!menu.open) return;
+                document.querySelectorAll('.action-menu[open]').forEach((otherMenu) => {
+                    if (otherMenu !== menu) otherMenu.removeAttribute('open');
+                });
+            });
+        });
+        document.addEventListener('click', (event) => {
+            if (event.target.closest('.action-menu')) return;
+            document.querySelectorAll('.action-menu[open]').forEach((menu) => menu.removeAttribute('open'));
+        });
+    </script>
 
 </body>
 

@@ -22,7 +22,7 @@ from django.contrib.auth.forms import AuthenticationForm
 from django.core.mail import send_mail
 from django.core.paginator import Paginator
 from django.core.cache import cache
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import F, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -580,9 +580,6 @@ def dashboard(request):
             quantity__lte=F("minimum_quantity")
         )
     
-    if status_filter == "out":
-        items = items.filter(quantity__lte=0)
-
     categories = Category.objects.all()
     paginator = Paginator(items, 50)
     page_number = request.GET.get("page")
@@ -800,20 +797,30 @@ def bulk_add_grocery_products(request, category_id):
             unique_names.append(name)
             seen_names.add(normalized_name)
 
-    existing_names = {
-        name.casefold() for name in GroceryProduct.objects.values_list("name", flat=True)
+    existing_products = {
+        product.name.casefold(): product
+        for product in GroceryProduct.objects.select_related("category")
     }
-    new_products = [
-        GroceryProduct(name=name, category=category, default_unit="pcs")
-        for name in unique_names
-        if name.casefold() not in existing_names
-    ]
+    new_products = []
+    conflicts = []
+    for name in unique_names:
+        existing_product = existing_products.get(name.casefold())
+        if existing_product:
+            conflicts.append(f"{name} ({existing_product.category.name})")
+        else:
+            new_products.append(
+                GroceryProduct(name=name, category=category, default_unit="pcs")
+            )
     GroceryProduct.objects.bulk_create(new_products)
 
     if new_products:
         messages.success(request, f"Added {len(new_products)} product(s) to {category.name}.")
-    if len(new_products) != len(unique_names):
-        messages.info(request, "Products already in the catalogue were skipped.")
+    if conflicts:
+        messages.error(
+            request,
+            f"Already in the catalogue: {', '.join(conflicts)}. "
+            f"They were not added to {category.name}.",
+        )
     if not submitted_names:
         messages.error(request, "Enter at least one product name.")
     return redirect("shopping_list")
@@ -826,17 +833,30 @@ def add_grocery_product(request):
         if form.is_valid():
             product = form.save(commit=False)
             new_category_name = form.cleaned_data["new_category_name"].strip()
+            new_category_to_create = None
             if new_category_name:
                 category = Category.objects.filter(name__iexact=new_category_name).first()
-                if category is None:
-                    category = Category.objects.create(name=new_category_name)
-                product.category = category
-            product.save()
-            messages.success(
-                request,
-                "Grocery product added successfully!"
-            )
-            return redirect("shopping_list")
+                if category is not None:
+                    product.category = category
+                else:
+                    new_category_to_create = new_category_name
+            existing_product = GroceryProduct.objects.filter(
+                name__iexact=product.name.strip()
+            ).select_related("category").first()
+            if existing_product:
+                form.add_error(
+                    "name",
+                    f"This product already exists in the {existing_product.category.name} category.",
+                )
+            else:
+                if new_category_to_create:
+                    product.category = Category.objects.create(name=new_category_to_create)
+                product.save()
+                messages.success(
+                    request,
+                    "Grocery product added successfully!"
+                )
+                return redirect("shopping_list")
     else:
         form = GroceryProductForm()
 
@@ -914,67 +934,22 @@ def my_shopping_list(request):
         messages.success(request, f"Cleared {deleted_count} shopping-list item(s).")
         return redirect("my_shopping_list")
 
-    if request.method == "POST" and "toggle_calculator_id" in request.POST:
-        # The Purchased checkbox posts independently from the calculator.  Save
-        # the values already entered in the calculator before that reload so a
-        # phone user does not lose quantity, unit, category, expiry, or price.
-        valid_units = {value for value, _ in SHOPPING_UNIT_CHOICES}
-        for calculator_item in ShoppingListItem.objects.filter(in_calculator=True):
-            changed_fields = []
-            raw_quantity = request.POST.get(f"quantity_{calculator_item.id}")
-            if raw_quantity is not None:
-                try:
-                    quantity = Decimal(raw_quantity)
-                    if quantity < 0:
-                        raise InvalidOperation
-                    if calculator_item.quantity != quantity:
-                        calculator_item.quantity = quantity
-                        changed_fields.append("quantity")
-                except InvalidOperation:
-                    pass
-
-            unit = request.POST.get(f"unit_{calculator_item.id}")
-            if unit in valid_units and calculator_item.unit != unit:
-                calculator_item.unit = unit
-                changed_fields.append("unit")
-
-            category_id = request.POST.get(f"category_{calculator_item.id}")
-            if category_id is not None:
-                category = Category.objects.filter(id=category_id).first() if category_id else None
-                if calculator_item.category != category:
-                    calculator_item.category = category
-                    changed_fields.append("category")
-
-            raw_expiry_date = request.POST.get(f"expiry_date_{calculator_item.id}")
-            if raw_expiry_date is not None:
-                try:
-                    expiry_date = date.fromisoformat(raw_expiry_date) if raw_expiry_date else None
-                    if calculator_item.expiry_date != expiry_date:
-                        calculator_item.expiry_date = expiry_date
-                        changed_fields.append("expiry_date")
-                except ValueError:
-                    pass
-
-            if changed_fields:
-                calculator_item.save(update_fields=changed_fields)
-
-            raw_price = request.POST.get(f"price_{calculator_item.id}")
-            if raw_price:
-                try:
-                    unit_price = Decimal(raw_price)
-                    if unit_price >= 0:
-                        ItemPrice.objects.update_or_create(
-                            normalized_name=calculator_item.name.strip().casefold(),
-                            defaults={"name": calculator_item.name.strip(), "unit_price": unit_price},
-                        )
-                except InvalidOperation:
-                    pass
-
-        item = get_object_or_404(
-            ShoppingListItem, id=request.POST.get("toggle_calculator_id")
-        )
-        item.in_calculator = "calculator_selected" in request.POST
-        item.save(update_fields=["in_calculator"])
+    if request.method == "POST" and "add_to_calculator" in request.POST:
+        selected_ids = [item_id for item_id in request.POST.getlist("calculator_item_ids") if item_id.isdigit()]
+        # Only add new selections. Existing calculator rows, including their
+        # quantities and entered prices, are deliberately left untouched.
+        added_count = ShoppingListItem.objects.filter(
+            id__in=selected_ids,
+            in_calculator=False,
+        ).update(in_calculator=True)
+        if added_count:
+            # A newly added batch must not reuse an already-saved bill ID;
+            # otherwise Save as bill is correctly treated as an idempotent
+            # repeat and inventory processing is skipped.
+            request.session.pop("shopping_bill_id", None)
+            messages.success(request, f"Added {added_count} item(s) to the calculator.")
+        else:
+            messages.info(request, "Select at least one shopping-list item to add to the calculator.")
         return redirect("my_shopping_list")
 
     if request.method == "POST" and "clear_calculator" in request.POST:
@@ -989,7 +964,14 @@ def my_shopping_list(request):
         invalid_count = 0
         valid_units = {value for value, _ in SHOPPING_UNIT_CHOICES}
         calculator_items = list(ShoppingListItem.objects.filter(in_calculator=True))
-        shop_name = request.POST.get("shop_name", "").strip()
+        selected_shop_name = request.POST.get("shop_name", "").strip()
+        new_shop_name = request.POST.get("new_shop_name", "").strip()
+        shop_name = new_shop_name if selected_shop_name == "__new_shop__" else selected_shop_name
+        if selected_shop_name == "__new_shop__" and new_shop_name:
+            existing_shop_name = Expense.objects.filter(
+                shop_name__iexact=new_shop_name
+            ).values_list("shop_name", flat=True).first()
+            shop_name = existing_shop_name or new_shop_name
         expense_total = Decimal("0")
         invalid_price_count = 0
 
@@ -1006,13 +988,16 @@ def my_shopping_list(request):
                 invalid_price_count += 1
 
         if not shop_name:
-            messages.error(request, "Enter the shop name before saving the bill.")
+            messages.error(request, "Please enter a shop name.")
             return redirect("my_shopping_list")
         if invalid_price_count:
             messages.error(request, "Enter a valid price and quantity for every calculator item before saving the bill.")
             return redirect("my_shopping_list")
 
-        posted_bill_id = request.POST.get("bill_id") or request.session.get("shopping_bill_id")
+        # The active bill belongs to the server session. Do not accept the
+        # hidden form value here: a page open before a fresh calculator batch
+        # can otherwise submit an old bill ID and update that expense.
+        posted_bill_id = request.session.get("shopping_bill_id")
         try:
             bill_id = uuid.UUID(str(posted_bill_id))
         except (TypeError, ValueError, AttributeError):
@@ -1052,7 +1037,9 @@ def my_shopping_list(request):
 
         for item in calculator_items:
             category_id = request.POST.get(f"category_{item.id}", "").strip()
-            category = Category.objects.filter(id=category_id).first() if category_id else item.category
+            # A category is optional on the shopping list. An empty choice is
+            # intentionally stored as Other instead of reusing a stale value.
+            category = Category.objects.filter(id=category_id).first() if category_id else None
             if category is None:
                 category = Category.objects.filter(name__iexact="Other").first()
                 if category is None:
@@ -1076,32 +1063,72 @@ def my_shopping_list(request):
                 invalid_count += 1
                 continue
 
-            inventory_item = InventoryItem.objects.filter(
-                name__iexact=item.name
-            ).order_by("id").first()
-            if inventory_item:
-                inventory_item.quantity += quantity
-                inventory_item.unit = unit
-                if inventory_item.category.name.lower() == "other":
-                    inventory_item.category = category
-                if expiry_date:
-                    inventory_item.expiry_date = expiry_date
-                inventory_item.save(
-                    update_fields=["quantity", "unit", "category", "expiry_date"]
+            # An older list can contain duplicate inventory rows for the same
+            # product (for example, one in a real category and one in Other).
+            # Consolidate them while saving the bill so there is one stock row.
+            with transaction.atomic():
+                matching_items = list(
+                    InventoryItem.objects.select_for_update()
+                    .select_related("category")
+                    .filter(name__iexact=item.name)
+                    .order_by("id")
                 )
-            else:
-                InventoryItem.objects.create(
-                    name=item.name,
-                    category=category,
-                    quantity=quantity,
-                    unit=unit,
-                    expiry_date=expiry_date,
-                )
+                if matching_items:
+                    non_other_items = [
+                        inventory_item
+                        for inventory_item in matching_items
+                        if inventory_item.category.name.casefold() != "other"
+                    ]
+                    matching_category_items = [
+                        inventory_item
+                        for inventory_item in matching_items
+                        if inventory_item.category_id == category.id
+                    ]
+                    # Prefer an explicitly selected real category when it
+                    # already exists. For an Other selection, preserve any
+                    # established category instead.
+                    if category.name.casefold() != "other" and matching_category_items:
+                        inventory_item = matching_category_items[0]
+                    elif non_other_items:
+                        inventory_item = non_other_items[0]
+                    else:
+                        inventory_item = matching_items[0]
+                    merged_quantity = quantity + sum(
+                        (
+                            existing_item.quantity
+                            for existing_item in matching_items
+                        ),
+                        Decimal("0"),
+                    )
+                    if inventory_item.category.name.casefold() == "other" and category.name.casefold() != "other":
+                        inventory_item.category = category
+                    inventory_item.quantity = merged_quantity
+                    inventory_item.unit = unit
+                    if expiry_date:
+                        inventory_item.expiry_date = expiry_date
+                    inventory_item.save(
+                        update_fields=["quantity", "unit", "category", "expiry_date"]
+                    )
+                    InventoryItem.objects.filter(
+                        id__in=[
+                            existing_item.id
+                            for existing_item in matching_items
+                            if existing_item.id != inventory_item.id
+                        ]
+                    ).delete()
+                else:
+                    inventory_item = InventoryItem.objects.create(
+                        name=item.name,
+                        category=category,
+                        quantity=quantity,
+                        unit=unit,
+                        expiry_date=expiry_date,
+                    )
 
             if not GroceryProduct.objects.filter(name__iexact=item.name).exists():
                 GroceryProduct.objects.create(
                     name=item.name,
-                    category=category,
+                    category=inventory_item.category,
                     default_unit=unit,
                 )
                 catalogue_added_count += 1
@@ -1126,6 +1153,11 @@ def my_shopping_list(request):
             saved_bill.save(
                 update_fields=["expense", "amount", "store_name", "updated_at"]
             )
+            # A saved bill is complete. Release its shopping-list rows so the
+            # same product can be selected again for a later purchase without
+            # changing this bill or its recorded prices.
+            ShoppingListItem.objects.filter(in_calculator=True).update(in_calculator=False)
+            request.session.pop("shopping_bill_id", None)
             messages.success(
                 request,
                 f"Expense of €{expense_total:.2f} saved for {shop_name}."
@@ -1220,6 +1252,18 @@ def my_shopping_list(request):
     else:
         form = ShoppingListItemForm()
 
+    # A calculator tied to a completed bill is no longer active. This also
+    # releases rows left selected by bills saved before the post-save cleanup
+    # was introduced.
+    current_bill_id = request.session.get("shopping_bill_id")
+    if current_bill_id and SavedBill.objects.filter(
+        bill_id=current_bill_id,
+        expense__isnull=False,
+    ).exists():
+        ShoppingListItem.objects.filter(in_calculator=True).update(in_calculator=False)
+        request.session.pop("shopping_bill_id", None)
+        current_bill_id = None
+
     # Filter only the visible shopping list. Calculator rows retain all items,
     # so searching never removes entered calculator prices.
     search_query = request.GET.get("search", "").strip()
@@ -1235,7 +1279,6 @@ def my_shopping_list(request):
     for item in all_shopping_items:
         item.saved_unit_price = saved_prices.get(item.name.strip().casefold())
     calculator_items = [item for item in all_shopping_items if item.in_calculator]
-    current_bill_id = request.session.get("shopping_bill_id")
     if calculator_items and not current_bill_id:
         current_bill_id = str(uuid.uuid4())
         request.session["shopping_bill_id"] = current_bill_id
@@ -1243,6 +1286,14 @@ def my_shopping_list(request):
     saved_bill_amount = None
     if current_bill_id:
         saved_bill_amount = SavedBill.objects.filter(bill_id=current_bill_id).values_list("amount", flat=True).first()
+
+    shop_names = []
+    seen_shop_names = set()
+    for saved_shop_name in Expense.objects.order_by("shop_name").values_list("shop_name", flat=True):
+        cleaned_shop_name = saved_shop_name.strip()
+        if cleaned_shop_name and cleaned_shop_name.casefold() not in seen_shop_names:
+            shop_names.append(cleaned_shop_name)
+            seen_shop_names.add(cleaned_shop_name.casefold())
 
     return render(
         request,
@@ -1256,6 +1307,7 @@ def my_shopping_list(request):
             "search_query": search_query,
             "saved_bill_amount": saved_bill_amount,
             "current_bill_id": current_bill_id,
+            "shop_names": shop_names,
         }
     )
 

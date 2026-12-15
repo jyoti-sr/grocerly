@@ -146,13 +146,6 @@
             font-size: 12px;
         }
 
-        .item-bill-details {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            margin-top: 6px;
-        }
-
         .shopping-message {
             background: #fff1e6;
             color: #c2410c;
@@ -218,6 +211,19 @@
             margin-top: 14px;
         }
 
+        .add-to-calculator-form {
+            margin: 0 0 12px;
+        }
+
+        .add-to-calculator-form button {
+            border: 0;
+            border-radius: 5px;
+            padding: 8px 12px;
+            background: #f97316;
+            color: white;
+            cursor: pointer;
+        }
+
         .add-item-form {
             display: flex;
             gap: 8px;
@@ -278,21 +284,69 @@
             font-size: 14px;
         }
 
-        .item-actions {
-            display: flex;
-            align-items: center;
-            gap: 4px;
+        .shopping-item-menu {
+            position: relative;
             flex-shrink: 0;
         }
 
-        .calculator-toggle-form {
-            margin: 0;
+        .shopping-item-menu summary {
+            list-style: none;
+            display: grid;
+            place-items: center;
+            width: 30px;
+            height: 30px;
+            border-radius: 6px;
+            color: #525252;
+            cursor: pointer;
+            font-size: 20px;
+            line-height: 1;
         }
 
-        .item-actions button {
+        .shopping-item-menu summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .shopping-item-menu summary:hover,
+        .shopping-item-menu[open] summary {
+            background: #fff1e6;
+            color: #ea580c;
+        }
+
+        .shopping-item-menu-panel {
+            position: absolute;
+            z-index: 5;
+            top: calc(100% + 4px);
+            right: 0;
+            width: 220px;
+            padding: 10px;
+            border: 1px solid #e5e5e5;
+            border-radius: 7px;
+            background: white;
+            box-shadow: 0 8px 18px rgba(0, 0, 0, 0.12);
+        }
+
+        .shopping-item-menu-panel label {
+            display: block;
+            margin-bottom: 9px;
+            color: #555;
+            font-size: 12px;
+        }
+
+        .shopping-item-menu-panel select,
+        .shopping-item-menu-panel input {
+            width: 100%;
+            margin-top: 4px;
+        }
+
+        .shopping-item-menu-panel form + form {
+            margin-top: 6px;
+        }
+
+        .shopping-item-menu-panel button {
+            width: 100%;
             border: 0;
-            padding: 5px 8px;
-            border-radius: 5px;
+            padding: 7px 8px;
+            border-radius: 4px;
             cursor: pointer;
             font-size: 12px;
         }
@@ -372,7 +426,6 @@
                 <a href="{% url 'dashboard' %}">⌂ Dashboard</a>
                 <a href="{% url 'dashboard' %}">▦ All Inventory</a>
                 <a href="{% url 'dashboard' %}?status=low"> ! Low Inventory</a>
-                <a href="{% url 'dashboard' %}?status=out">↻ Restock</a>
                 <a href="{% url 'shopping_list' %}">☷ Grocery Catalogue</a>
                 <a href="{% url 'my_shopping_list' %}" class="active">My Shopping List</a>
                 <a href="{% url 'expense_calculator' %}">💷 Expense Calculator</a>
@@ -428,6 +481,10 @@
                 {% endfor %}
                 {% endif %}
 
+                <form id="add-to-calculator-form" method="POST" class="add-to-calculator-form">
+                    {% csrf_token %}
+                    <button type="submit" name="add_to_calculator" value="1">Add to calculator</button>
+                </form>
 
                 <div class="shopping-items">
                 {% for item in shopping_items %}
@@ -438,50 +495,36 @@
                             {{ item.name }}
                         </span>
 
-                        <form method="POST" class="calculator-toggle-form">
-                            {% csrf_token %}
-                            <input type="hidden" name="toggle_calculator_id" value="{{ item.id }}">
-                            <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:#555; cursor:pointer;">
-                                <input type="checkbox" name="calculator_selected" value="1" {% if item.in_calculator %}checked{% endif %} onchange="submitPurchasedItem(this)" style="width:16px; height:16px; accent-color:#f97316;">
-                                Purchased
+                        <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:#555; cursor:pointer;">
+                            <input type="checkbox" name="calculator_item_ids" value="{{ item.id }}" form="add-to-calculator-form" {% if item.in_calculator %}checked disabled{% endif %} style="width:16px; height:16px; accent-color:#f97316;">
+                            {% if item.in_calculator %}In calculator{% else %}Purchased{% endif %}
+                        </label>
+                    </div>
+
+                    <details class="shopping-item-menu">
+                        <summary aria-label="Options for {{ item.name }}" title="Item options">&#8942;</summary>
+                        <div class="shopping-item-menu-panel">
+                            <label>Category
+                                <select class="category-select" form="price-calculator-form" name="category_{{ item.id }}" aria-label="Category for {{ item.name }}">
+                                    <option value="">Select</option>
+                                    {% for category in categories %}<option value="{{ category.id }}" {% if item.category_id == category.id %}selected{% endif %}>{{ category.name }}</option>{% endfor %}
+                                </select>
                             </label>
-                        </form>
-                    </div>
-
-                    <div class="item-bill-details">
-                        <label style="font-size:12px; color:#555;">Category
-                            <select class="category-select" form="price-calculator-form" name="category_{{ item.id }}" aria-label="Category for {{ item.name }}">
-                                <option value="">Select</option>
-                                {% for category in categories %}<option value="{{ category.id }}" {% if item.category_id == category.id %}selected{% endif %}>{{ category.name }}</option>{% endfor %}
-                            </select>
-                        </label>
-                        <label style="font-size:12px; color:#555;">Expiry
-                            <input class="expiry-input" form="price-calculator-form" type="date" name="expiry_date_{{ item.id }}" value="{{ item.expiry_date|date:'Y-m-d' }}" aria-label="Expiry date for {{ item.name }}">
-                        </label>
-                    </div>
-
-                    <div class="item-actions">
-
-                        <form method="POST" action="{% url 'my_shopping_list' %}">
-                            {% csrf_token %}
-                            <input type="hidden" name="complete_id" value="{{ item.id }}">
-
-                            <button type="submit"
-                                class="{% if item.is_completed %}undo-button{% else %}complete-button{% endif %}">
-                                {% if item.is_completed %}Undo{% else %}Complete{% endif %}
-                            </button>
-                        </form>
-
-                        <form method="POST" action="{% url 'my_shopping_list' %}">
-                            {% csrf_token %}
-                            <input type="hidden" name="delete_id" value="{{ item.id }}">
-
-                            <button type="submit" class="delete-button"
-                                onclick="return confirm('Are you sure you want to delete this item?')">
-                                Delete
-                            </button>
-                        </form>
-                    </div>
+                            <label>Expiry
+                                <input class="expiry-input" form="price-calculator-form" type="date" name="expiry_date_{{ item.id }}" value="{{ item.expiry_date|date:'Y-m-d' }}" aria-label="Expiry date for {{ item.name }}">
+                            </label>
+                            <form method="POST" action="{% url 'my_shopping_list' %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="complete_id" value="{{ item.id }}">
+                                <button type="submit" class="{% if item.is_completed %}undo-button{% else %}complete-button{% endif %}">{% if item.is_completed %}Undo complete{% else %}Complete{% endif %}</button>
+                            </form>
+                            <form method="POST" action="{% url 'my_shopping_list' %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="delete_id" value="{{ item.id }}">
+                                <button type="submit" class="delete-button" onclick="return confirm('Are you sure you want to delete this item?')">Delete</button>
+                            </form>
+                        </div>
+                    </details>
                 </div>
 
                 {% empty %}
@@ -525,8 +568,16 @@
                         <button class="clear-all-button" type="submit" name="clear_calculator" value="1" formnovalidate onclick="return confirm('Clear every calculator item? Your shopping list will remain unchanged.')">Clear calculator</button>
                     </div>
                     <label style="display:block; margin-top:16px; font-size:13px; color:#555;">Shop name
-                        <input type="text" name="shop_name" placeholder="e.g. Tesco" style="display:block; width:100%; margin-top:5px; padding:8px; border:1px solid #ddd; border-radius:6px;">
+                        <select id="shop-name" name="shop_name" aria-describedby="shop-name-error" style="display:block; width:100%; margin-top:5px; padding:8px; border:1px solid #ddd; border-radius:6px;">
+                            <option value="">Select a shop</option>
+                            {% for shop_name in shop_names %}<option value="{{ shop_name }}">{{ shop_name }}</option>{% endfor %}
+                            <option value="__new_shop__">+ Add a new shop name</option>
+                        </select>
                     </label>
+                    <label id="new-shop-name-field" style="display:none; margin-top:10px; font-size:13px; color:#555;">New shop name
+                        <input id="new-shop-name" type="text" name="new_shop_name" placeholder="e.g. Tesco" aria-describedby="shop-name-error" style="display:block; width:100%; margin-top:5px; padding:8px; border:1px solid #ddd; border-radius:6px;">
+                    </label>
+                    <p id="shop-name-error" role="alert" hidden style="margin:5px 0 0; color:#b91c1c; font-size:12px;">Please enter a shop name.</p>
                     <button id="save-bill-button" class="save-bill-button" type="submit" name="save_as_bill" value="1">Save as bill</button>
                     {% else %}
                     <p style="font-size:13px; color:#777;">Add shopping-list items to calculate a total.</p>
@@ -567,25 +618,6 @@
             }
         }
 
-        function submitPurchasedItem(checkbox) {
-            const toggleForm = checkbox.form;
-            const calculatorForm = document.getElementById('price-calculator-form');
-            saveCalculatorDraft();
-            if (calculatorForm) {
-                toggleForm.querySelectorAll('.copied-calculator-value').forEach((field) => field.remove());
-                new FormData(calculatorForm).forEach((value, name) => {
-                    if (name === 'csrfmiddlewaretoken') return;
-                    const field = document.createElement('input');
-                    field.type = 'hidden';
-                    field.name = name;
-                    field.value = value;
-                    field.className = 'copied-calculator-value';
-                    toggleForm.appendChild(field);
-                });
-            }
-            toggleForm.submit();
-        }
-
         function updateShoppingTotal() {
             let total = 0;
             document.querySelectorAll('.price-row').forEach((row) => {
@@ -614,8 +646,34 @@
 
         const calculatorForm = document.getElementById('price-calculator-form');
         if (calculatorForm) {
+            const shopNameSelect = document.getElementById('shop-name');
+            const newShopNameInput = document.getElementById('new-shop-name');
+            const newShopNameField = document.getElementById('new-shop-name-field');
+            const shopNameError = document.getElementById('shop-name-error');
+            function toggleNewShopNameField() {
+                if (!shopNameSelect || !newShopNameField) return;
+                newShopNameField.style.display = shopNameSelect.value === '__new_shop__' ? 'block' : 'none';
+            }
+            if (shopNameSelect && shopNameError) {
+                shopNameSelect.addEventListener('change', () => {
+                    toggleNewShopNameField();
+                    if (shopNameSelect.value && shopNameSelect.value !== '__new_shop__') shopNameError.hidden = true;
+                });
+                newShopNameInput.addEventListener('input', () => {
+                    if (newShopNameInput.value.trim()) shopNameError.hidden = true;
+                });
+            }
+            toggleNewShopNameField();
             calculatorForm.addEventListener('submit', function (event) {
                 if (!event.submitter || event.submitter.name !== 'save_as_bill') return;
+                const needsNewShopName = shopNameSelect && shopNameSelect.value === '__new_shop__';
+                const hasShopName = shopNameSelect && shopNameSelect.value && (!needsNewShopName || newShopNameInput.value.trim());
+                if (!hasShopName) {
+                    event.preventDefault();
+                    shopNameError.hidden = false;
+                    (needsNewShopName ? newShopNameInput : shopNameSelect).focus();
+                    return;
+                }
                 const savedBillTotalValue = (calculatorForm.dataset.savedBillTotal || '').trim();
                 if (!savedBillTotalValue) return;
                 const savedBillTotal = Number(savedBillTotalValue);
@@ -643,6 +701,19 @@
                 }
             });
         }
+
+        document.querySelectorAll('.shopping-item-menu').forEach((menu) => {
+            menu.addEventListener('toggle', () => {
+                if (!menu.open) return;
+                document.querySelectorAll('.shopping-item-menu[open]').forEach((otherMenu) => {
+                    if (otherMenu !== menu) otherMenu.removeAttribute('open');
+                });
+            });
+        });
+        document.addEventListener('click', (event) => {
+            if (event.target.closest('.shopping-item-menu')) return;
+            document.querySelectorAll('.shopping-item-menu[open]').forEach((menu) => menu.removeAttribute('open'));
+        });
     </script>
 </body>
 
