@@ -19,13 +19,13 @@ class SaveShoppingBillTests(TestCase):
         other = Category.objects.create(name="Other")
         produce = Category.objects.create(name="Produce")
         InventoryItem.objects.create(
-            name="Apples", category=produce, quantity=Decimal("2"), unit="pcs"
+            user=self.user, name="Apples", category=produce, quantity=Decimal("2"), unit="pcs"
         )
         InventoryItem.objects.create(
-            name="Apples", category=other, quantity=Decimal("3"), unit="pcs"
+            user=self.user, name="Apples", category=other, quantity=Decimal("3"), unit="pcs"
         )
         shopping_item = ShoppingListItem.objects.create(
-            name="Apples", quantity=Decimal("4"), unit="packs", in_calculator=True
+            user=self.user, name="Apples", quantity=Decimal("4"), unit="packs", in_calculator=True
         )
 
         response = self.client.post(
@@ -41,8 +41,8 @@ class SaveShoppingBillTests(TestCase):
         )
 
         self.assertRedirects(response, reverse("my_shopping_list"))
-        apples = InventoryItem.objects.get(name="Apples")
-        self.assertEqual(InventoryItem.objects.filter(name="Apples").count(), 1)
+        apples = InventoryItem.objects.get(user=self.user, name="Apples")
+        self.assertEqual(InventoryItem.objects.filter(user=self.user, name="Apples").count(), 1)
         self.assertEqual(apples.category, produce)
         self.assertEqual(apples.quantity, Decimal("9"))
         self.assertEqual(apples.unit, "packs")
@@ -69,3 +69,45 @@ class SaveShoppingBillTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "This product already exists in the Fruit category.")
         self.assertEqual(GroceryProduct.objects.filter(name__iexact="Oranges").count(), 1)
+
+    def test_dashboard_does_not_expose_another_users_inventory(self):
+        other_user = get_user_model().objects.create_user(
+            username="other-shopper",
+            password="test-password",
+        )
+        own_category = Category.objects.create(name="Own")
+        other_category = Category.objects.create(name="Private")
+        InventoryItem.objects.create(
+            user=self.user, name="Visible Apples", category=own_category, quantity=1
+        )
+        other_item = InventoryItem.objects.create(
+            user=other_user, name="Hidden Bananas", category=other_category, quantity=1
+        )
+
+        response = self.client.get(reverse("dashboard"))
+
+        self.assertContains(response, "Visible Apples")
+        self.assertNotContains(response, "Hidden Bananas")
+        response = self.client.get(reverse("edit_product", args=[other_item.id]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_hiding_a_starter_catalogue_product_is_private_to_the_user(self):
+        other_user = get_user_model().objects.create_user(
+            username="catalogue-user",
+            password="test-password",
+        )
+        category = Category.objects.create(name="Starter")
+        starter_product = GroceryProduct.objects.create(
+            name="Starter Oranges", category=category, default_unit="pcs"
+        )
+
+        response = self.client.post(reverse("delete_grocery_product", args=[starter_product.id]))
+        self.assertRedirects(response, reverse("shopping_list"))
+        self.assertFalse(
+            GroceryProduct.objects.filter(user=self.user, source_product=starter_product, is_active=True).exists()
+        )
+
+        other_client = self.client_class()
+        other_client.force_login(other_user)
+        response = other_client.get(reverse("shopping_list"))
+        self.assertContains(response, "Starter Oranges")

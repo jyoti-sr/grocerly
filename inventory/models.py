@@ -29,6 +29,7 @@ class InventoryItem(models.Model):
         ("bottles", "Bottles"),
     ]
 
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True)
     name = models.CharField(max_length=150)
     category = models.ForeignKey(
         Category,
@@ -62,6 +63,7 @@ class InventoryItem(models.Model):
 
 
 class ShoppingListItem(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True)
     name = models.CharField(max_length=150)
     category = models.ForeignKey(
         Category,
@@ -89,6 +91,12 @@ class ShoppingListItem(models.Model):
 
 
 class GroceryProduct(models.Model):
+    # Null means a shared starter product. A user-owned row is either a
+    # personal product or an override of a starter product.
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True)
+    source_product = models.ForeignKey(
+        "self", on_delete=models.CASCADE, null=True, blank=True, related_name="user_overrides"
+    )
     name = models.CharField(max_length=150)
     category = models.ForeignKey(
         Category,
@@ -107,6 +115,7 @@ class GroceryProduct(models.Model):
 
 
 class Expense(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True)
     date = models.DateField()
     shop_name = models.CharField(max_length=150)
     amount = models.DecimalField(max_digits=10, decimal_places=2)
@@ -120,6 +129,7 @@ class Expense(models.Model):
 
 
 class SavedBill(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True)
     bill_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     expense = models.OneToOneField(
         Expense,
@@ -167,13 +177,15 @@ class PasswordResetCode(models.Model):
 
 
 class ItemPrice(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True)
     name = models.CharField(max_length=150)
-    normalized_name = models.CharField(max_length=150, unique=True)
+    normalized_name = models.CharField(max_length=150)
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["name"]
+        constraints = [models.UniqueConstraint(fields=["user", "normalized_name"], name="unique_item_price_per_user")]
 
     def __str__(self):
         return f"{self.name} - {self.unit_price}"

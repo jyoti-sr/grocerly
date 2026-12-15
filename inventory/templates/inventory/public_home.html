@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grocerly | Private Kitchen Inventory and Shopping Lists</title>
+    <meta name="description" content="Grocerly helps households organise kitchen inventory, shopping lists, grocery prices and expenses in one private workspace.">
+    <link rel="canonical" href="{{ canonical_url }}">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Grocerly | Private Kitchen Inventory and Shopping Lists">
+    <meta property="og:description" content="Organise your kitchen inventory, shopping lists, grocery prices and expenses in one private workspace.">
+    <meta property="og:url" content="{{ canonical_url }}">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="Grocerly | Private Kitchen Inventory and Shopping Lists">
+    <meta name="twitter:description" content="Organise your kitchen inventory, shopping lists, grocery prices and expenses in one private workspace.">
+    <link rel="icon" type="image/png" href="/static/inventory/favicon.png?v=6">
+    <style>
+        body { margin: 0; font-family: Arial, sans-serif; color: #1f2937; background: #fffaf5; }
+        main { max-width: 960px; margin: 0 auto; padding: 48px 24px 72px; }
+        nav { display: flex; justify-content: space-between; align-items: center; }
+        .logo { font-size: 25px; font-weight: 700; color: #111827; } .logo span { color: #f97316; }
+        .button { display: inline-block; padding: 11px 16px; border-radius: 7px; background: #f97316; color: white; text-decoration: none; font-weight: 700; }
+        .hero { padding: 90px 0 58px; max-width: 700px; } h1 { font-size: clamp(38px, 7vw, 64px); line-height: 1.05; margin: 0 0 20px; }
+        .hero p { font-size: 19px; line-height: 1.6; color: #525252; margin-bottom: 30px; }
+        .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; } .feature { background: white; border: 1px solid #fed7aa; border-radius: 10px; padding: 20px; }
+        .feature h2 { font-size: 17px; margin-top: 0; } .feature p { color: #525252; line-height: 1.5; margin-bottom: 0; }
+        @media (max-width: 700px) { .features { grid-template-columns: 1fr; } main { padding-top: 24px; } }
+    </style>
+</head>
+<body>
+    <main>
+        <nav><div class="logo">Grocer<span>ly</span></div><a class="button" href="{% url 'login' %}">Log in</a></nav>
+        <section class="hero">
+            <h1>Keep your kitchen organised.</h1>
+            <p>Grocerly brings together private kitchen inventory, shopping lists, grocery prices and spending—so every household can plan with confidence.</p>
+            <a class="button" href="{% url 'register' %}">Create your workspace</a>
+        </section>
+        <section class="features" aria-label="Grocerly features">
+            <article class="feature"><h2>Inventory tracking</h2><p>Know what you have, what is running low, and when products expire.</p></article>
+            <article class="feature"><h2>Simple shopping</h2><p>Build a reusable grocery list and turn purchases into an itemised bill.</p></article>
+            <article class="feature"><h2>Private by design</h2><p>Your inventory, prices, shopping lists and expenses stay in your own workspace.</p></article>
+        </section>
+    </main>
+</body>
+</html>

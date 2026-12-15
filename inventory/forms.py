@@ -7,6 +7,10 @@ from .models import Category, Expense, GroceryProduct, InventoryItem, ShoppingLi
 
 
 class InventoryItemForm(forms.ModelForm):
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["category"].queryset = Category.objects.all()
+
     class Meta:
         model = InventoryItem
         fields = [
@@ -52,12 +56,14 @@ class GroceryProductForm(forms.ModelForm):
             }),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.user = user
+        categories = Category.objects.all()
         self.fields["category"].choices = [
             ("", "Select a category"),
             ("__new_category__", "+ Add a new category"),
-            *[(str(category.id), category.name) for category in Category.objects.all()],
+            *[(str(category.id), category.name) for category in categories],
         ]
         self.order_fields(["name", "category", "new_category_name", "default_unit"])
 
@@ -106,11 +112,12 @@ class ExpenseForm(forms.ModelForm):
             "amount": forms.NumberInput(attrs={"placeholder": "Amount", "step": "0.01", "min": "0"}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.user = user
         saved_store_names = []
         seen_store_names = {name.casefold() for name, _ in self.STORE_CHOICES}
-        for store_name in Expense.objects.order_by("shop_name").values_list("shop_name", flat=True).distinct():
+        for store_name in Expense.objects.filter(user=user).order_by("shop_name").values_list("shop_name", flat=True).distinct():
             cleaned_name = store_name.strip()
             if cleaned_name and cleaned_name.casefold() not in seen_store_names:
                 saved_store_names.append((cleaned_name, cleaned_name))

@@ -23,7 +23,7 @@ from django.core.mail import send_mail
 from django.core.paginator import Paginator
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models import F, Sum
+from django.db.models import F, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -555,13 +555,72 @@ def _mask_email(email):
     return f"{local[:2]}***@{domain}"
 
 
+def _grocery_products_for_user(user):
+    """Return starter products with the current user's customisations applied."""
+    overridden_starter_ids = GroceryProduct.objects.filter(
+        user=user,
+        source_product__isnull=False,
+    ).values("source_product_id")
+    return GroceryProduct.objects.filter(
+        Q(user=user) | Q(user__isnull=True)
+    ).exclude(
+        user__isnull=True,
+        id__in=overridden_starter_ids,
+    )
+
+
+def _public_site_url(request):
+    return settings.SITE_URL or request.build_absolute_uri("/").rstrip("/")
+
+
+def public_home(request):
+    site_url = _public_site_url(request)
+    return render(
+        request,
+        "inventory/public_home.html",
+        {"canonical_url": f"{site_url}/"},
+    )
+
+
+def robots_txt(request):
+    site_url = _public_site_url(request)
+    content = "\n".join(
+        [
+            "User-agent: *",
+            "Allow: /",
+            "Disallow: /dashboard/",
+            "Disallow: /login/",
+            "Disallow: /register/",
+            "Disallow: /forgot-password/",
+            "Disallow: /my-shopping-list/",
+            "Disallow: /expenses/",
+            "Disallow: /grocery-catalogue/",
+            "Disallow: /admin/",
+            f"Sitemap: {site_url}/sitemap.xml",
+            "",
+        ]
+    )
+    return HttpResponse(content, content_type="text/plain")
+
+
+def sitemap_xml(request):
+    site_url = _public_site_url(request)
+    content = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"  <url><loc>{site_url}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>\n"
+        "</urlset>\n"
+    )
+    return HttpResponse(content, content_type="application/xml")
+
+
 @login_required
-def dashboard(request):
+def dashboard(request, show_inventory_list=False):
     search_query = request.GET.get("search", "")
     category_id = request.GET.get("category", "")
 
     # Get all inventory items first
-    all_items = InventoryItem.objects.select_related("category").all()
+    all_items = InventoryItem.objects.filter(user=request.user).select_related("category")
 
     # Apply search and category filters
     items = all_items
@@ -598,7 +657,7 @@ def dashboard(request):
                     "minimum_quantity": request.POST.get(f"minimum_quantity_{item.id}", ""),
                     "expiry_date": request.POST.get(f"expiry_date_{item.id}", ""),
                 },
-                instance=item,
+                instance=item, user=request.user,
             )
             if form.is_valid():
                 form.save()
@@ -614,7 +673,7 @@ def dashboard(request):
         return redirect(f"{reverse('dashboard')}?{return_query}" if return_query else "dashboard")
 
     # Get shopping list items for the dashboard
-    shopping_items = ShoppingListItem.objects.all()
+    shopping_items = ShoppingListItem.objects.filter(user=request.user)
 
     # Calculate dashboard statistics using all products
     total_products = all_items.count()
@@ -635,22 +694,30 @@ def dashboard(request):
         "shopping_items": shopping_items,
         "bulk_edit": request.GET.get("bulk_edit") == "1",
         "return_query": request.GET.copy().urlencode().replace("bulk_edit=1", "").strip("&"),
+        "show_inventory_list": show_inventory_list,
     }
 
     return render(request, "inventory/dashboard.html", context)
 
 
 @login_required
+def inventory_list(request):
+    return dashboard(request, show_inventory_list=True)
+
+
+@login_required
 def add_product(request):
     if request.method == "POST":
-        form = InventoryItemForm(request.POST)
+        form = InventoryItemForm(request.POST, user=request.user)
 
         if form.is_valid():
-            form.save()
+            inventory_item = form.save(commit=False)
+            inventory_item.user = request.user
+            inventory_item.save()
             messages.success(request, "Product added successfully!")
             return redirect("dashboard")
     else:
-        form = InventoryItemForm()
+        form = InventoryItemForm(user=request.user)
 
     return render(request, "inventory/add_product.html", {"form": form})
 
@@ -658,7 +725,7 @@ def add_product(request):
 @login_required
 def delete_product(request, product_id):
     if request.method == "POST":
-        item = InventoryItem.objects.get(id=product_id)
+        item = get_object_or_404(InventoryItem, id=product_id, user=request.user)
         item.delete()
 
     return redirect("dashboard")
@@ -667,17 +734,17 @@ def delete_product(request, product_id):
 
 @login_required
 def edit_product(request, product_id):
-    item = InventoryItem.objects.get(id=product_id)
+    item = get_object_or_404(InventoryItem, id=product_id, user=request.user)
 
     if request.method == "POST":
-        form = InventoryItemForm(request.POST, instance=item)
+        form = InventoryItemForm(request.POST, instance=item, user=request.user)
 
         if form.is_valid():
             form.save()
             messages.success(request, "Product updated successfully!")
             return redirect("dashboard")
     else:
-        form = InventoryItemForm(instance=item)
+        form = InventoryItemForm(instance=item, user=request.user)
 
     return render(
         request,
@@ -692,14 +759,14 @@ def shopping_list(request):
     if request.method == "POST" and "add_selected" in request.POST:
         selected_ids = request.POST.getlist("selected_products")
 
-        selected_products = GroceryProduct.objects.filter(
+        selected_products = _grocery_products_for_user(request.user).filter(
             id__in=selected_ids,
-            is_active=True
+            is_active=True,
         )
 
         existing_names = {
             name.lower()
-            for name in ShoppingListItem.objects.values_list(
+            for name in ShoppingListItem.objects.filter(user=request.user).values_list(
                 "name", flat=True
             )
         }
@@ -709,6 +776,7 @@ def shopping_list(request):
         for product in selected_products:
             if product.name.lower() not in existing_names:
                 ShoppingListItem.objects.create(
+                    user=request.user,
                     name=product.name,
                     quantity=1,
                     unit=product.default_unit
@@ -731,24 +799,20 @@ def shopping_list(request):
 
     # Mark an item as complete or undo completion
     if request.method == "POST" and "complete_id" in request.POST:
-        item = ShoppingListItem.objects.get(
-            id=request.POST.get("complete_id")
-        )
+        item = get_object_or_404(ShoppingListItem, id=request.POST.get("complete_id"), user=request.user)
         item.is_completed = not item.is_completed
         item.save()
         return redirect("shopping_list")
 
     # Delete an item
     if request.method == "POST" and "delete_id" in request.POST:
-        item = ShoppingListItem.objects.get(
-            id=request.POST.get("delete_id")
-        )
+        item = get_object_or_404(ShoppingListItem, id=request.POST.get("delete_id"), user=request.user)
         item.delete()
         messages.success(request, "Item removed from shopping list!")
         return redirect("shopping_list")
 
     status_filter = request.GET.get("status", "all")
-    shopping_items = ShoppingListItem.objects.all()
+    shopping_items = ShoppingListItem.objects.filter(user=request.user)
 
     if status_filter == "pending":
         shopping_items = shopping_items.filter(is_completed=False)
@@ -756,13 +820,13 @@ def shopping_list(request):
         shopping_items = shopping_items.filter(is_completed=True)
 
     # Load available grocery products
-    grocery_products = GroceryProduct.objects.filter(
+    grocery_products = _grocery_products_for_user(request.user).filter(
         is_active=True
     ).select_related("category")
 
     # Load categories that contain available grocery products
     grocery_categories = Category.objects.filter(
-        grocery_products__is_active=True
+        grocery_products__in=grocery_products
     ).distinct()
 
     return render(
@@ -799,7 +863,7 @@ def bulk_add_grocery_products(request, category_id):
 
     existing_products = {
         product.name.casefold(): product
-        for product in GroceryProduct.objects.select_related("category")
+        for product in _grocery_products_for_user(request.user).select_related("category")
     }
     new_products = []
     conflicts = []
@@ -809,7 +873,7 @@ def bulk_add_grocery_products(request, category_id):
             conflicts.append(f"{name} ({existing_product.category.name})")
         else:
             new_products.append(
-                GroceryProduct(name=name, category=category, default_unit="pcs")
+                GroceryProduct(user=request.user, name=name, category=category, default_unit="pcs")
             )
     GroceryProduct.objects.bulk_create(new_products)
 
@@ -829,7 +893,7 @@ def bulk_add_grocery_products(request, category_id):
 @login_required
 def add_grocery_product(request):
     if request.method == "POST":
-        form = GroceryProductForm(request.POST)
+        form = GroceryProductForm(request.POST, user=request.user)
         if form.is_valid():
             product = form.save(commit=False)
             new_category_name = form.cleaned_data["new_category_name"].strip()
@@ -840,7 +904,7 @@ def add_grocery_product(request):
                     product.category = category
                 else:
                     new_category_to_create = new_category_name
-            existing_product = GroceryProduct.objects.filter(
+            existing_product = _grocery_products_for_user(request.user).filter(
                 name__iexact=product.name.strip()
             ).select_related("category").first()
             if existing_product:
@@ -851,6 +915,7 @@ def add_grocery_product(request):
             else:
                 if new_category_to_create:
                     product.category = Category.objects.create(name=new_category_to_create)
+                product.user = request.user
                 product.save()
                 messages.success(
                     request,
@@ -858,7 +923,7 @@ def add_grocery_product(request):
                 )
                 return redirect("shopping_list")
     else:
-        form = GroceryProductForm()
+        form = GroceryProductForm(user=request.user)
 
     return render(
         request,
@@ -869,10 +934,21 @@ def add_grocery_product(request):
 
 @login_required
 def edit_grocery_product(request, product_id):
-    product = GroceryProduct.objects.get(id=product_id)
+    product = get_object_or_404(
+        _grocery_products_for_user(request.user), id=product_id
+    )
+    if product.user_id is None:
+        starter_product = product
+        product = GroceryProduct.objects.filter(
+            user=request.user, source_product=starter_product
+        ).first() or starter_product
+    else:
+        starter_product = product.source_product
 
     if request.method == "POST":
-        form = GroceryProductForm(request.POST, instance=product)
+        if product.user_id is None:
+            product = GroceryProduct(user=request.user, source_product=product)
+        form = GroceryProductForm(request.POST, instance=product, user=request.user)
 
         if form.is_valid():
             form.save()
@@ -882,7 +958,7 @@ def edit_grocery_product(request, product_id):
             )
             return redirect("shopping_list")
     else:
-        form = GroceryProductForm(instance=product)
+        form = GroceryProductForm(instance=product, user=request.user)
 
     return render(
         request,
@@ -896,10 +972,24 @@ def edit_grocery_product(request, product_id):
 
 @login_required
 def delete_grocery_product(request, product_id):
-    product = GroceryProduct.objects.get(id=product_id)
+    product = get_object_or_404(
+        _grocery_products_for_user(request.user), id=product_id
+    )
 
     if request.method == "POST":
-        product.delete()
+        if product.user_id is None:
+            GroceryProduct.objects.update_or_create(
+                user=request.user,
+                source_product=product,
+                defaults={
+                    "name": product.name,
+                    "category": product.category,
+                    "default_unit": product.default_unit,
+                    "is_active": False,
+                },
+            )
+        else:
+            product.delete()
         messages.success(
             request,
             "Grocery product deleted successfully!"
@@ -913,24 +1003,20 @@ def delete_grocery_product(request, product_id):
 def my_shopping_list(request):
     # Mark an item as complete or undo completion
     if request.method == "POST" and "complete_id" in request.POST:
-        item = ShoppingListItem.objects.get(
-            id=request.POST.get("complete_id")
-        )
+        item = get_object_or_404(ShoppingListItem, id=request.POST.get("complete_id"), user=request.user)
         item.is_completed = not item.is_completed
         item.save()
         return redirect("my_shopping_list")
 
     # Delete an item
     if request.method == "POST" and "delete_id" in request.POST:
-        item = ShoppingListItem.objects.get(
-            id=request.POST.get("delete_id")
-        )
+        item = get_object_or_404(ShoppingListItem, id=request.POST.get("delete_id"), user=request.user)
         item.delete()
         messages.success(request, "Item removed from shopping list!")
         return redirect("my_shopping_list")
 
     if request.method == "POST" and "clear_shopping_list" in request.POST:
-        deleted_count, _ = ShoppingListItem.objects.all().delete()
+        deleted_count, _ = ShoppingListItem.objects.filter(user=request.user).delete()
         messages.success(request, f"Cleared {deleted_count} shopping-list item(s).")
         return redirect("my_shopping_list")
 
@@ -939,6 +1025,7 @@ def my_shopping_list(request):
         # Only add new selections. Existing calculator rows, including their
         # quantities and entered prices, are deliberately left untouched.
         added_count = ShoppingListItem.objects.filter(
+            user=request.user,
             id__in=selected_ids,
             in_calculator=False,
         ).update(in_calculator=True)
@@ -953,7 +1040,7 @@ def my_shopping_list(request):
         return redirect("my_shopping_list")
 
     if request.method == "POST" and "clear_calculator" in request.POST:
-        ShoppingListItem.objects.filter(in_calculator=True).update(in_calculator=False)
+        ShoppingListItem.objects.filter(user=request.user, in_calculator=True).update(in_calculator=False)
         request.session.pop("shopping_bill_id", None)
         messages.success(request, "Calculator cleared. Your shopping list is unchanged.")
         return redirect("my_shopping_list")
@@ -963,12 +1050,12 @@ def my_shopping_list(request):
         catalogue_added_count = 0
         invalid_count = 0
         valid_units = {value for value, _ in SHOPPING_UNIT_CHOICES}
-        calculator_items = list(ShoppingListItem.objects.filter(in_calculator=True))
+        calculator_items = list(ShoppingListItem.objects.filter(user=request.user, in_calculator=True))
         selected_shop_name = request.POST.get("shop_name", "").strip()
         new_shop_name = request.POST.get("new_shop_name", "").strip()
         shop_name = new_shop_name if selected_shop_name == "__new_shop__" else selected_shop_name
         if selected_shop_name == "__new_shop__" and new_shop_name:
-            existing_shop_name = Expense.objects.filter(
+            existing_shop_name = Expense.objects.filter(user=request.user,
                 shop_name__iexact=new_shop_name
             ).values_list("shop_name", flat=True).first()
             shop_name = existing_shop_name or new_shop_name
@@ -1008,11 +1095,11 @@ def my_shopping_list(request):
         # concurrent request will therefore see the existing bill and stop.
         try:
             saved_bill, bill_claimed = SavedBill.objects.get_or_create(
-                bill_id=bill_id,
-                defaults={"amount": expense_total, "store_name": shop_name},
+                bill_id=bill_id, user=request.user,
+                defaults={"amount": expense_total, "store_name": shop_name, "user": request.user},
             )
         except IntegrityError:
-            saved_bill = SavedBill.objects.get(bill_id=bill_id)
+            saved_bill = SavedBill.objects.get(bill_id=bill_id, user=request.user)
             bill_claimed = False
 
         if not bill_claimed:
@@ -1070,7 +1157,7 @@ def my_shopping_list(request):
                 matching_items = list(
                     InventoryItem.objects.select_for_update()
                     .select_related("category")
-                    .filter(name__iexact=item.name)
+                    .filter(user=request.user, name__iexact=item.name)
                     .order_by("id")
                 )
                 if matching_items:
@@ -1110,6 +1197,7 @@ def my_shopping_list(request):
                         update_fields=["quantity", "unit", "category", "expiry_date"]
                     )
                     InventoryItem.objects.filter(
+                        user=request.user,
                         id__in=[
                             existing_item.id
                             for existing_item in matching_items
@@ -1118,6 +1206,7 @@ def my_shopping_list(request):
                     ).delete()
                 else:
                     inventory_item = InventoryItem.objects.create(
+                        user=request.user,
                         name=item.name,
                         category=category,
                         quantity=quantity,
@@ -1125,8 +1214,12 @@ def my_shopping_list(request):
                         expiry_date=expiry_date,
                     )
 
-            if not GroceryProduct.objects.filter(name__iexact=item.name).exists():
+            if not GroceryProduct.objects.filter(
+                Q(user=request.user) | Q(user__isnull=True),
+                name__iexact=item.name,
+            ).exists():
                 GroceryProduct.objects.create(
+                    user=request.user,
                     name=item.name,
                     category=inventory_item.category,
                     default_unit=unit,
@@ -1143,6 +1236,7 @@ def my_shopping_list(request):
             )
         if added_count and not invalid_count:
             expense = Expense.objects.create(
+                user=request.user,
                 date=timezone.localdate(),
                 shop_name=shop_name,
                 amount=expense_total,
@@ -1156,7 +1250,7 @@ def my_shopping_list(request):
             # A saved bill is complete. Release its shopping-list rows so the
             # same product can be selected again for a later purchase without
             # changing this bill or its recorded prices.
-            ShoppingListItem.objects.filter(in_calculator=True).update(in_calculator=False)
+            ShoppingListItem.objects.filter(user=request.user, in_calculator=True).update(in_calculator=False)
             request.session.pop("shopping_bill_id", None)
             messages.success(
                 request,
@@ -1172,7 +1266,7 @@ def my_shopping_list(request):
 
     if request.method == "POST" and "delete_calculator_id" in request.POST:
         item = get_object_or_404(
-            ShoppingListItem, id=request.POST.get("delete_calculator_id")
+            ShoppingListItem, id=request.POST.get("delete_calculator_id"), user=request.user
         )
         item.delete()
         messages.success(request, "Item removed from shopping list!")
@@ -1184,7 +1278,7 @@ def my_shopping_list(request):
         quantity_updated_count = 0
         valid_units = {value for value, _ in SHOPPING_UNIT_CHOICES}
         invalid_count = 0
-        for item in ShoppingListItem.objects.filter(in_calculator=True):
+        for item in ShoppingListItem.objects.filter(user=request.user, in_calculator=True):
             raw_price = request.POST.get(f"price_{item.id}", "").strip()
             raw_quantity = request.POST.get(f"quantity_{item.id}", "").strip()
             unit = request.POST.get(f"unit_{item.id}", "").strip()
@@ -1228,6 +1322,7 @@ def my_shopping_list(request):
                 continue
 
             ItemPrice.objects.update_or_create(
+                user=request.user,
                 normalized_name=item.name.strip().casefold(),
                 defaults={"name": item.name.strip(), "unit_price": unit_price},
             )
@@ -1246,7 +1341,9 @@ def my_shopping_list(request):
         form = ShoppingListItemForm(request.POST)
 
         if form.is_valid():
-            form.save()
+            shopping_item = form.save(commit=False)
+            shopping_item.user = request.user
+            shopping_item.save()
             messages.success(request, "Item added to shopping list!")
             return redirect("my_shopping_list")
     else:
@@ -1256,25 +1353,25 @@ def my_shopping_list(request):
     # releases rows left selected by bills saved before the post-save cleanup
     # was introduced.
     current_bill_id = request.session.get("shopping_bill_id")
-    if current_bill_id and SavedBill.objects.filter(
+    if current_bill_id and SavedBill.objects.filter(user=request.user,
         bill_id=current_bill_id,
         expense__isnull=False,
     ).exists():
-        ShoppingListItem.objects.filter(in_calculator=True).update(in_calculator=False)
+        ShoppingListItem.objects.filter(user=request.user, in_calculator=True).update(in_calculator=False)
         request.session.pop("shopping_bill_id", None)
         current_bill_id = None
 
     # Filter only the visible shopping list. Calculator rows retain all items,
     # so searching never removes entered calculator prices.
     search_query = request.GET.get("search", "").strip()
-    all_shopping_items = ShoppingListItem.objects.all()
+    all_shopping_items = ShoppingListItem.objects.filter(user=request.user)
     shopping_items = all_shopping_items
     if search_query:
         shopping_items = shopping_items.filter(name__icontains=search_query)
 
     saved_prices = {
         price.normalized_name: price.unit_price
-        for price in ItemPrice.objects.all()
+        for price in ItemPrice.objects.filter(user=request.user)
     }
     for item in all_shopping_items:
         item.saved_unit_price = saved_prices.get(item.name.strip().casefold())
@@ -1285,11 +1382,11 @@ def my_shopping_list(request):
 
     saved_bill_amount = None
     if current_bill_id:
-        saved_bill_amount = SavedBill.objects.filter(bill_id=current_bill_id).values_list("amount", flat=True).first()
+        saved_bill_amount = SavedBill.objects.filter(user=request.user, bill_id=current_bill_id).values_list("amount", flat=True).first()
 
     shop_names = []
     seen_shop_names = set()
-    for saved_shop_name in Expense.objects.order_by("shop_name").values_list("shop_name", flat=True):
+    for saved_shop_name in Expense.objects.filter(user=request.user).order_by("shop_name").values_list("shop_name", flat=True):
         cleaned_shop_name = saved_shop_name.strip()
         if cleaned_shop_name and cleaned_shop_name.casefold() not in seen_shop_names:
             shop_names.append(cleaned_shop_name)
@@ -1317,7 +1414,7 @@ def expense_calculator(request):
     if request.method == "POST" and "delete_selected" in request.POST:
         expense_ids = [value for value in request.POST.getlist("expense_ids") if value.isdigit()]
         if expense_ids:
-            deleted_count, _ = Expense.objects.filter(id__in=expense_ids).delete()
+            deleted_count, _ = Expense.objects.filter(user=request.user, id__in=expense_ids).delete()
             messages.success(request, f"Deleted {deleted_count} expense(s).")
         else:
             messages.error(request, "Select at least one expense to delete.")
@@ -1329,20 +1426,22 @@ def expense_calculator(request):
         return redirect(redirect_url)
 
     if request.method == "POST":
-        form = ExpenseForm(request.POST)
+        form = ExpenseForm(request.POST, user=request.user)
         if form.is_valid():
-            form.save()
+            expense = form.save(commit=False)
+            expense.user = request.user
+            expense.save()
             messages.success(request, "Expense saved successfully!")
             return redirect("expense_calculator")
     else:
-        form = ExpenseForm()
+        form = ExpenseForm(user=request.user)
 
     selected_month = request.GET.get("month", "")
     show_expenses = request.GET.get("show") == "1" or bool(selected_month)
     expenses = Expense.objects.none()
 
     if show_expenses:
-        expenses = Expense.objects.all()
+        expenses = Expense.objects.filter(user=request.user)
         if selected_month:
             try:
                 year, month = (int(part) for part in selected_month.split("-"))
@@ -1368,7 +1467,7 @@ def expense_calculator(request):
 @login_required
 def export_expenses_excel(request):
     selected_month = request.GET.get("month", "")
-    expenses = Expense.objects.all()
+    expenses = Expense.objects.filter(user=request.user)
     filename_suffix = "all"
 
     if selected_month:
@@ -1552,16 +1651,16 @@ def compare_prices(request):
 
 @login_required
 def edit_expense(request, expense_id):
-    expense = get_object_or_404(Expense, id=expense_id)
+    expense = get_object_or_404(Expense, id=expense_id, user=request.user)
 
     if request.method == "POST":
-        form = ExpenseForm(request.POST, instance=expense)
+        form = ExpenseForm(request.POST, instance=expense, user=request.user)
         if form.is_valid():
             form.save()
             messages.success(request, "Expense updated successfully!")
             return redirect("expense_calculator")
     else:
-        form = ExpenseForm(instance=expense)
+        form = ExpenseForm(instance=expense, user=request.user)
 
     return render(
         request,

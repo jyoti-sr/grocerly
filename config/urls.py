@@ -16,8 +16,12 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import include, path
+from inventory import views as inventory_views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('', inventory_views.public_home, name='public_home'),
+    path('robots.txt', inventory_views.robots_txt, name='robots_txt'),
+    path('sitemap.xml', inventory_views.sitemap_xml, name='sitemap_xml'),
     path('', include('inventory.urls')),
 ]

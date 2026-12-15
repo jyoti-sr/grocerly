@@ -14,6 +14,7 @@ class CategoryAdmin(admin.ModelAdmin):
 class InventoryItemAdmin(admin.ModelAdmin):
     list_display = (
         "name",
+        "user",
         "category",
         "quantity",
         "unit",
@@ -35,6 +36,7 @@ class InventoryItemAdmin(admin.ModelAdmin):
 class ShoppingListItemAdmin(admin.ModelAdmin):
     list_display = (
         "name",
+        "user",
         "quantity",
         "unit",
         "is_completed",
@@ -48,6 +50,7 @@ class ShoppingListItemAdmin(admin.ModelAdmin):
 class GroceryProductAdmin(admin.ModelAdmin):
     list_display = (
         "name",
+        "user",
         "category",
         "default_unit",
         "is_active",
@@ -60,12 +63,12 @@ class GroceryProductAdmin(admin.ModelAdmin):
 
 @admin.register(Expense)
 class ExpenseAdmin(admin.ModelAdmin):
-    list_display = ("date", "shop_name", "amount")
+    list_display = ("date", "shop_name", "amount", "user")
     list_filter = ("date",)
     search_fields = ("shop_name",)
 
 
 @admin.register(ItemPrice)
 class ItemPriceAdmin(admin.ModelAdmin):
-    list_display = ("name", "unit_price", "updated_at")
+    list_display = ("name", "unit_price", "user", "updated_at")
     search_fields = ("name",)

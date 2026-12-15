@@ -124,17 +124,133 @@
             display: grid;
             grid-template-columns: 1fr 158px;
             align-items: center;
-            min-height: 34px;
-            margin-bottom: 14px;
+            gap: 12px;
+            margin-bottom: 18px;
         }
 
         .category-heading h3 {
             margin: 0;
         }
 
-        .category-section + .category-section {
-            border-top: 1px solid #f1f1f1;
-            padding-top: 20px;
+        .category-section {
+            margin: 0;
+            padding: 20px;
+            border: 1px solid #e5e7eb;
+            border-radius: 12px;
+            background: #fff;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+        }
+
+        .catalogue-product-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px 28px;
+        }
+
+        .catalogue-category-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 18px;
+            margin-top: 20px;
+        }
+
+        .catalogue-product-row {
+            display: flex;
+            align-items: center;
+            min-width: 0;
+            gap: 4px;
+        }
+
+        .catalogue-product-label {
+            display: flex;
+            flex: 0 1 auto;
+            align-items: center;
+            min-width: 0;
+            gap: 9px;
+            margin: 0 !important;
+            color: #333 !important;
+            cursor: pointer;
+            font-size: 14px !important;
+            font-weight: 600;
+        }
+
+        .catalogue-product-label input {
+            width: 20px !important;
+            height: 20px;
+            margin: 0;
+            flex: 0 0 auto;
+            accent-color: #f97316;
+        }
+
+        .catalogue-product-name {
+            max-width: 125px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .catalogue-product-actions {
+            position: relative;
+            margin-left: 5px;
+            flex: 0 0 auto;
+        }
+
+        .catalogue-product-actions summary {
+            display: grid;
+            width: 22px;
+            height: 22px;
+            place-items: center;
+            list-style: none;
+            border-radius: 4px;
+            color: #777;
+            cursor: pointer;
+            font-size: 17px;
+            line-height: 1;
+        }
+
+        .catalogue-product-actions summary::-webkit-details-marker { display: none; }
+        .catalogue-product-actions[open] summary,
+        .catalogue-product-actions summary:hover { background: #fff1e6; color: #ea580c; }
+
+        .catalogue-product-menu {
+            position: absolute;
+            z-index: 5;
+            top: 25px;
+            right: 0;
+            width: 78px;
+            padding: 4px;
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            background: white;
+            box-shadow: 0 5px 14px rgba(0, 0, 0, 0.12);
+        }
+
+        .catalogue-product-menu a,
+        .catalogue-product-menu button {
+            display: block;
+            width: 100%;
+            border: 0;
+            padding: 5px 6px;
+            background: none;
+            color: #ea580c;
+            cursor: pointer;
+            font-size: 11px;
+            text-align: left;
+            text-decoration: none;
+        }
+
+        .catalogue-product-menu button { color: #dc2626; }
+
+        @media (max-width: 1100px) {
+            .catalogue-category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+
+        @media (max-width: 900px) {
+            .catalogue-category-grid { grid-template-columns: 1fr; }
+        }
+
+        @media (max-width: 620px) {
+            .catalogue-product-grid { grid-template-columns: 1fr; }
         }
 
         .category-add-details {
@@ -209,8 +325,9 @@
             <div class="logo">Grocer<span>ly</span></div>
 
             <nav class="nav">
+                <a href="{% url 'public_home' %}">Home</a>
                 <a href="{% url 'dashboard' %}"> ⌂ Dashboard</a>
-                <a href="{% url 'dashboard' %}"> ▦ All Inventory</a>
+                <a href="{% url 'inventory_list' %}"> ▦ All Inventory</a>
                 <a href="{% url 'dashboard' %}?status=low">! Low Inventory</a>
                 <a href="{% url 'shopping_list' %}" class="active">☷ Grocery Catalogue</a>
                 <a href="{% url 'my_shopping_list' %}">☷ Shopping List</a>
@@ -258,8 +375,9 @@
                             </a>
                         </div>
 
+                        <div class="catalogue-category-grid">
                         {% for category in grocery_categories %}
-                        <div class="category-section" style="margin-top:20px;">
+                        <div class="category-section">
                             <div class="category-heading">
                                 <h3>{{ category.name }}</h3>
                                 <details class="category-add-details">
@@ -276,29 +394,21 @@
                                     </div>
                                 </details>
                             </div>
-                            <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:16px;">
+                            <div class="catalogue-product-grid">
                                 {% for product in grocery_products %}
                                 {% if product.category_id == category.id %}
-                                <div
-                                    style="border:1px solid #e5e7eb; padding:18px; border-radius:10px; background:#fff;">
-                                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                                        <label
-                                            style="display:flex; align-items:center; gap:7px; font-size:14px; font-weight:600; color:#333; cursor:pointer;">
-                                            <input type="checkbox" name="selected_products" value="{{ product.id }}"
-                                                style="width:16px; height:16px; margin:0; accent-color:#f97316;">
-                                            {{ product.name }}
+                                <div class="catalogue-product-row">
+                                        <label class="catalogue-product-label">
+                                            <input type="checkbox" name="selected_products" value="{{ product.id }}">
+                                            <span class="catalogue-product-name">{{ product.name }}</span>
                                         </label>
-                                        <a href="{% url 'edit_grocery_product' product.id %}"
-                                            style="color:#ea580c; font-size:12px; text-decoration:none;">
-                                            Edit
-                                        </a>
-                                        <button type="submit" formaction="{% url 'delete_grocery_product' product.id %}"
-                                            formmethod="POST" onclick="return confirm('Delete this product?')"
-                                            style="background:none; border:none; color:#dc2626; padding:0; cursor:pointer; font-size:12px;">
-                                            Delete
-                                        </button>
-                                    </div>
-
+                                        <details class="catalogue-product-actions">
+                                            <summary aria-label="Options for {{ product.name }}">&#8942;</summary>
+                                            <div class="catalogue-product-menu">
+                                                <a href="{% url 'edit_grocery_product' product.id %}">Edit</a>
+                                                <button type="submit" formaction="{% url 'delete_grocery_product' product.id %}" formmethod="POST" onclick="return confirm('Delete this product?')">Delete</button>
+                                            </div>
+                                        </details>
                                 </div>
 
                                 {% endif %}
@@ -312,6 +422,7 @@
                         <p>No grocery products available yet.</p>
 
                         {% endfor %}
+                        </div>
                     </form>
 
                 </div>
