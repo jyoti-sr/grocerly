@@ -1024,16 +1024,27 @@ def my_shopping_list(request):
         selected_ids = [item_id for item_id in request.POST.getlist("calculator_item_ids") if item_id.isdigit()]
         # Only add new selections. Existing calculator rows, including their
         # quantities and entered prices, are deliberately left untouched.
-        added_count = ShoppingListItem.objects.filter(
+        new_calculator_item_ids = list(ShoppingListItem.objects.filter(
             user=request.user,
             id__in=selected_ids,
             in_calculator=False,
+        ).values_list("id", flat=True))
+        added_count = ShoppingListItem.objects.filter(
+            id__in=new_calculator_item_ids,
         ).update(in_calculator=True)
         if added_count:
             # A newly added batch must not reuse an already-saved bill ID;
             # otherwise Save as bill is correctly treated as an idempotent
             # repeat and inventory processing is skipped.
             request.session.pop("shopping_bill_id", None)
+            existing_new_ids = {
+                int(item_id)
+                for item_id in request.session.get("new_calculator_item_ids", [])
+                if str(item_id).isdigit()
+            }
+            request.session["new_calculator_item_ids"] = list(
+                existing_new_ids | set(new_calculator_item_ids)
+            )
             messages.success(request, f"Added {added_count} item(s) to the calculator.")
         else:
             messages.info(request, "Select at least one shopping-list item to add to the calculator.")
@@ -1042,6 +1053,7 @@ def my_shopping_list(request):
     if request.method == "POST" and "clear_calculator" in request.POST:
         ShoppingListItem.objects.filter(user=request.user, in_calculator=True).update(in_calculator=False)
         request.session.pop("shopping_bill_id", None)
+        request.session.pop("new_calculator_item_ids", None)
         messages.success(request, "Calculator cleared. Your shopping list is unchanged.")
         return redirect("my_shopping_list")
 
@@ -1252,6 +1264,7 @@ def my_shopping_list(request):
             # changing this bill or its recorded prices.
             ShoppingListItem.objects.filter(user=request.user, in_calculator=True).update(in_calculator=False)
             request.session.pop("shopping_bill_id", None)
+            request.session.pop("new_calculator_item_ids", None)
             messages.success(
                 request,
                 f"Expense of €{expense_total:.2f} saved for {shop_name}."
@@ -1334,6 +1347,7 @@ def my_shopping_list(request):
             messages.success(request, f"Updated {quantity_updated_count} item quantity(s).")
         if invalid_count:
             messages.error(request, "Some prices were invalid and were not saved.")
+        request.session.pop("new_calculator_item_ids", None)
         return redirect("my_shopping_list")
 
     # Add an item directly from My Shopping List.
@@ -1376,6 +1390,11 @@ def my_shopping_list(request):
     for item in all_shopping_items:
         item.saved_unit_price = saved_prices.get(item.name.strip().casefold())
     calculator_items = [item for item in all_shopping_items if item.in_calculator]
+    newly_added_calculator_ids = {
+        int(item_id)
+        for item_id in request.session.get("new_calculator_item_ids", [])
+        if str(item_id).isdigit()
+    }
     if calculator_items and not current_bill_id:
         current_bill_id = str(uuid.uuid4())
         request.session["shopping_bill_id"] = current_bill_id
@@ -1405,6 +1424,7 @@ def my_shopping_list(request):
             "saved_bill_amount": saved_bill_amount,
             "current_bill_id": current_bill_id,
             "shop_names": shop_names,
+            "newly_added_calculator_ids": newly_added_calculator_ids,
         }
     )
 

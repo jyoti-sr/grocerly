@@ -212,6 +212,8 @@
         }
 
         .add-to-calculator-form {
+            display: flex;
+            gap: 8px;
             margin: 0 0 12px;
         }
 
@@ -485,6 +487,7 @@
                 <form id="add-to-calculator-form" method="POST" class="add-to-calculator-form">
                     {% csrf_token %}
                     <button type="submit" name="add_to_calculator" value="1">Add to calculator</button>
+                    <button id="purchase-all-button" type="button">Purchase all</button>
                 </form>
 
                 <div class="shopping-items">
@@ -553,7 +556,7 @@
                             {% for item in calculator_items %}
                             <tr class="price-row">
                                 <td>{{ item.name }}</td>
-                                <td><input class="price-input" type="number" min="0" step="0.01" name="price_{{ item.id }}" value="{{ item.saved_unit_price|default_if_none:'' }}" aria-label="Unit price for {{ item.name }}"></td>
+                                <td><input class="price-input" type="number" min="0" step="0.01" name="price_{{ item.id }}" value="{% if item.id in newly_added_calculator_ids %}1.00{% else %}{{ item.saved_unit_price|default_if_none:'' }}{% endif %}" aria-label="Unit price for {{ item.name }}"></td>
                                 <td><input class="price-input quantity-input" type="number" min="0" step="0.01" name="quantity_{{ item.id }}" value="{{ item.quantity }}" aria-label="Quantity for {{ item.name }}"></td>
                                 <td><select class="unit-select" name="unit_{{ item.id }}" aria-label="Unit for {{ item.name }}">{% for value, label in unit_choices %}<option value="{{ value }}" {% if item.unit == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
                                 <td class="line-total">€0.00</td>
@@ -644,6 +647,15 @@
         });
         restoreCalculatorDraft();
         updateShoppingTotal();
+
+        const purchaseAllButton = document.getElementById('purchase-all-button');
+        if (purchaseAllButton) {
+            purchaseAllButton.addEventListener('click', () => {
+                document.querySelectorAll('input[name="calculator_item_ids"]:not(:disabled)').forEach((checkbox) => {
+                    checkbox.checked = true;
+                });
+            });
+        }
 
         const calculatorForm = document.getElementById('price-calculator-form');
         if (calculatorForm) {

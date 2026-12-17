@@ -132,6 +132,24 @@
             margin: 0;
         }
 
+        .category-select-all {
+            display: inline-flex !important;
+            align-items: center;
+            gap: 7px;
+            margin: -4px 0 12px !important;
+            color: #c2410c !important;
+            cursor: pointer;
+            font-size: 15px !important;
+            font-weight: 600;
+        }
+
+        .category-select-all input {
+            width: 16px !important;
+            height: 16px;
+            margin: 0;
+            accent-color: #f97316;
+        }
+
         .category-section {
             margin: 0;
             padding: 20px;
@@ -394,12 +412,16 @@
                                     </div>
                                 </details>
                             </div>
+                            <label class="category-select-all">
+                                <input class="category-select-all-checkbox" type="checkbox" data-category-id="{{ category.id }}">
+                                Select all
+                            </label>
                             <div class="catalogue-product-grid">
                                 {% for product in grocery_products %}
                                 {% if product.category_id == category.id %}
                                 <div class="catalogue-product-row">
                                         <label class="catalogue-product-label">
-                                            <input type="checkbox" name="selected_products" value="{{ product.id }}">
+                                            <input class="category-product-checkbox" type="checkbox" name="selected_products" value="{{ product.id }}" data-category-id="{{ category.id }}">
                                             <span class="catalogue-product-name">{{ product.name }}</span>
                                         </label>
                                         <details class="catalogue-product-actions">
@@ -442,6 +464,27 @@
             fields.appendChild(input);
             input.focus();
         }
+
+        function updateCategorySelectAll(categoryId) {
+            const products = document.querySelectorAll(`.category-product-checkbox[data-category-id="${categoryId}"]`);
+            const selectAll = document.querySelector(`.category-select-all-checkbox[data-category-id="${categoryId}"]`);
+            if (!selectAll || !products.length) return;
+            const selectedCount = Array.from(products).filter((product) => product.checked).length;
+            selectAll.checked = selectedCount === products.length;
+            selectAll.indeterminate = selectedCount > 0 && selectedCount < products.length;
+        }
+
+        document.querySelectorAll('.category-select-all-checkbox').forEach((selectAll) => {
+            selectAll.addEventListener('change', () => {
+                const products = document.querySelectorAll(`.category-product-checkbox[data-category-id="${selectAll.dataset.categoryId}"]`);
+                products.forEach((product) => { product.checked = selectAll.checked; });
+                selectAll.indeterminate = false;
+            });
+        });
+
+        document.querySelectorAll('.category-product-checkbox').forEach((product) => {
+            product.addEventListener('change', () => updateCategorySelectAll(product.dataset.categoryId));
+        });
     </script>
 </body>
 
