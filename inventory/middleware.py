@@ -5,7 +5,7 @@ PWA_HEAD = '''
     <meta name="theme-color" content="#f97316">
     <meta name="application-name" content="Grocerly">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="apple-touch-icon" href="/static/inventory/favicon.png">
+    <link rel="apple-touch-icon" href="/static/inventory/icon-512.png">
     <script defer src="/static/inventory/pwa-register.js"></script>
 '''
 

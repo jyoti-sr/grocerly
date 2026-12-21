@@ -714,8 +714,14 @@ def pwa_manifest(request):
         "theme_color": "#f97316",
         "icons": [
             {
-                "src": "/static/inventory/favicon.png",
-                "sizes": "1254x1254",
+                "src": "/static/inventory/icon-192.png",
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any maskable",
+            },
+            {
+                "src": "/static/inventory/icon-512.png",
+                "sizes": "512x512",
                 "type": "image/png",
                 "purpose": "any maskable",
             }
@@ -729,7 +735,7 @@ def pwa_manifest(request):
 def service_worker(request):
     """Cache only public app assets; private household data always stays network-only."""
     script = '''const CACHE_NAME = "grocerly-shell-v1";
-const APP_ASSETS = ["/manifest.webmanifest", "/static/inventory/favicon.png"];
+const APP_ASSETS = ["/manifest.webmanifest", "/static/inventory/icon-192.png", "/static/inventory/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_ASSETS)));
