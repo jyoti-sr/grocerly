@@ -52,6 +52,7 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'inventory.middleware.PrivatePageNoIndexMiddleware',
+    'inventory.middleware.PwaHeadMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'

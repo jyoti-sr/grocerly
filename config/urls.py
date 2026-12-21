@@ -23,5 +23,7 @@ urlpatterns = [
     path('', inventory_views.public_home, name='public_home'),
     path('robots.txt', inventory_views.robots_txt, name='robots_txt'),
     path('sitemap.xml', inventory_views.sitemap_xml, name='sitemap_xml'),
+    path('manifest.webmanifest', inventory_views.pwa_manifest, name='pwa_manifest'),
+    path('service-worker.js', inventory_views.service_worker, name='service_worker'),
     path('', include('inventory.urls')),
 ]

@@ -1,6 +1,15 @@
 from django.urls import reverse
 
 
+PWA_HEAD = '''
+    <meta name="theme-color" content="#f97316">
+    <meta name="application-name" content="Grocerly">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/static/inventory/favicon.png">
+    <script defer src="/static/inventory/pwa-register.js"></script>
+'''
+
+
 class PrivatePageNoIndexMiddleware:
     """Prevent private and account pages from being indexed by search engines."""
 
@@ -16,4 +25,27 @@ class PrivatePageNoIndexMiddleware:
         }
         if request.path not in public_paths:
             response["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+        return response
+
+
+class PwaHeadMiddleware:
+    """Attach the install metadata to every HTML page without duplicating templates."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        content_type = response.get("Content-Type", "")
+        if (
+            response.status_code == 200
+            and "text/html" in content_type
+            and not getattr(response, "streaming", False)
+        ):
+            content = response.content.decode(response.charset or "utf-8")
+            if "</head>" in content and "manifest.webmanifest" not in content:
+                response.content = content.replace("</head>", f"{PWA_HEAD}</head>", 1).encode(
+                    response.charset or "utf-8"
+                )
+                response["Content-Length"] = str(len(response.content))
         return response

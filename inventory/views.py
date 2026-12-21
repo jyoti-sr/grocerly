@@ -700,6 +700,70 @@ def sitemap_xml(request):
     return HttpResponse(content, content_type="application/xml")
 
 
+def pwa_manifest(request):
+    """Browser manifest for Grocerly's installable web application."""
+    manifest = {
+        "id": "/",
+        "name": "Grocerly",
+        "short_name": "Grocerly",
+        "description": "Private kitchen inventory, shopping lists and grocery expenses.",
+        "start_url": reverse("dashboard"),
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#fffaf5",
+        "theme_color": "#f97316",
+        "icons": [
+            {
+                "src": "/static/inventory/favicon.png",
+                "sizes": "1254x1254",
+                "type": "image/png",
+                "purpose": "any maskable",
+            }
+        ],
+    }
+    response = HttpResponse(json.dumps(manifest), content_type="application/manifest+json")
+    response["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
+def service_worker(request):
+    """Cache only public app assets; private household data always stays network-only."""
+    script = '''const CACHE_NAME = "grocerly-shell-v1";
+const APP_ASSETS = ["/manifest.webmanifest", "/static/inventory/favicon.png"];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_ASSETS)));
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.mode === "navigate") {
+    event.respondWith(fetch(request).catch(() => new Response(
+      "<!doctype html><title>Grocerly is offline</title><meta name=viewport content='width=device-width,initial-scale=1'><style>body{font-family:Arial,sans-serif;background:#fffaf5;color:#1f2937;margin:0;padding:48px 24px}main{max-width:440px;margin:auto;background:#fff;padding:28px;border-radius:12px;border-top:4px solid #f97316}h1{margin-top:0}</style><main><h1>You are offline</h1><p>Reconnect to view your private Grocerly data. Your data has not been cached on this device.</p></main>",
+      {headers: {"Content-Type": "text/html; charset=utf-8"}}
+    )));
+    return;
+  }
+  if (url.origin === self.location.origin && url.pathname.startsWith("/static/")) {
+    event.respondWith(caches.match(request).then((cached) => cached || fetch(request).then((response) => {
+      const copy = response.clone();
+      caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+      return response;
+    }))));
+  }
+});'''
+    response = HttpResponse(script, content_type="application/javascript")
+    response["Cache-Control"] = "no-cache"
+    response["Service-Worker-Allowed"] = "/"
+    return response
+
+
 @login_required
 def dashboard(request, show_inventory_list=False):
     search_query = request.GET.get("search", "")
