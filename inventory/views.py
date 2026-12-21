@@ -742,6 +742,25 @@ def pwa_icon(request, size):
     return response
 
 
+def inventory_static_asset(request, asset_name):
+    """Small asset fallback when a deployment has not run collectstatic yet."""
+    content_types = {
+        "favicon.png": "image/png",
+        "favicon.svg": "image/svg+xml",
+        "icon-192.png": "image/png",
+        "icon-512.png": "image/png",
+        "pwa-register.js": "application/javascript",
+    }
+    content_type = content_types.get(asset_name)
+    if content_type is None:
+        return HttpResponse(status=404)
+
+    asset_path = settings.BASE_DIR / "inventory" / "static" / "inventory" / asset_name
+    response = FileResponse(asset_path.open("rb"), content_type=content_type)
+    response["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
 def service_worker(request):
     """Cache only public app assets; private household data always stays network-only."""
     script = '''const CACHE_NAME = "grocerly-shell-v1";

@@ -27,5 +27,6 @@ urlpatterns = [
     path('pwa-icon-192.png', inventory_views.pwa_icon, {'size': 192}, name='pwa_icon_192'),
     path('pwa-icon-512.png', inventory_views.pwa_icon, {'size': 512}, name='pwa_icon_512'),
     path('service-worker.js', inventory_views.service_worker, name='service_worker'),
+    path('static/inventory/<str:asset_name>', inventory_views.inventory_static_asset, name='inventory_static_asset'),
     path('', include('inventory.urls')),
 ]
