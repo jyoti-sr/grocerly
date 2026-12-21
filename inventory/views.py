@@ -711,7 +711,7 @@ def pwa_manifest(request):
         "scope": "/",
         "display": "standalone",
         "background_color": "#fffaf5",
-        "theme_color": "#f97316",
+        "theme_color": "#fffaf5",
         "icons": [
             {
                 "src": "/pwa-icon-192.png",

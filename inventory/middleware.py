@@ -2,7 +2,8 @@ from django.urls import reverse
 
 
 PWA_HEAD = '''
-    <meta name="theme-color" content="#f97316">
+    <meta name="theme-color" content="#fffaf5">
+    <meta name="color-scheme" content="light">
     <meta name="application-name" content="Grocerly">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="apple-touch-icon" href="/pwa-icon-512.png">
