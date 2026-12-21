@@ -24,6 +24,8 @@ urlpatterns = [
     path('robots.txt', inventory_views.robots_txt, name='robots_txt'),
     path('sitemap.xml', inventory_views.sitemap_xml, name='sitemap_xml'),
     path('manifest.webmanifest', inventory_views.pwa_manifest, name='pwa_manifest'),
+    path('pwa-icon-192.png', inventory_views.pwa_icon, {'size': 192}, name='pwa_icon_192'),
+    path('pwa-icon-512.png', inventory_views.pwa_icon, {'size': 512}, name='pwa_icon_512'),
     path('service-worker.js', inventory_views.service_worker, name='service_worker'),
     path('', include('inventory.urls')),
 ]

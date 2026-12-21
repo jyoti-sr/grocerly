@@ -24,7 +24,7 @@ from django.core.paginator import Paginator
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q, Sum
-from django.http import HttpResponse
+from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -714,13 +714,13 @@ def pwa_manifest(request):
         "theme_color": "#f97316",
         "icons": [
             {
-                "src": "/static/inventory/icon-192.png",
+                "src": "/pwa-icon-192.png",
                 "sizes": "192x192",
                 "type": "image/png",
                 "purpose": "any maskable",
             },
             {
-                "src": "/static/inventory/icon-512.png",
+                "src": "/pwa-icon-512.png",
                 "sizes": "512x512",
                 "type": "image/png",
                 "purpose": "any maskable",
@@ -728,14 +728,24 @@ def pwa_manifest(request):
         ],
     }
     response = HttpResponse(json.dumps(manifest), content_type="application/manifest+json")
-    response["Cache-Control"] = "public, max-age=86400"
+    response["Cache-Control"] = "no-cache"
+    return response
+
+
+def pwa_icon(request, size):
+    """Serve PWA icons without depending on a platform static-file build step."""
+    if size not in (192, 512):
+        return HttpResponse(status=404)
+    icon_path = settings.BASE_DIR / "inventory" / "static" / "inventory" / f"icon-{size}.png"
+    response = FileResponse(icon_path.open("rb"), content_type="image/png")
+    response["Cache-Control"] = "public, max-age=604800"
     return response
 
 
 def service_worker(request):
     """Cache only public app assets; private household data always stays network-only."""
     script = '''const CACHE_NAME = "grocerly-shell-v1";
-const APP_ASSETS = ["/manifest.webmanifest", "/static/inventory/icon-192.png", "/static/inventory/icon-512.png"];
+const APP_ASSETS = ["/manifest.webmanifest", "/pwa-icon-192.png", "/pwa-icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_ASSETS)));
