@@ -28,4 +28,5 @@ urlpatterns = [
     path("expenses/<int:expense_id>/edit/", views.edit_expense, name="edit_expense"),
     path("medicine-finder/", views.medicine_finder, name="medicine_finder"),
     path("compare/", views.compare_prices, name="compare_prices"),
+    path("lidl-offers/", views.lidl_offers, name="lidl_offers"),
 ]

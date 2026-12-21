@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lidl Weekly Offers | Grocerly</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: Arial, sans-serif; background: #f8f8f8; color: #222; }
+        .layout { display: flex; min-height: 100vh; }
+        .sidebar { width: 230px; padding: 25px 18px; background: white; border-right: 1px solid #eee; }
+        .logo { margin-bottom: 40px; font-size: 23px; font-weight: bold; } .logo span { color: #f97316; }
+        .nav a { display: block; margin-bottom: 8px; padding: 12px; border-radius: 6px; color: #555; font-size: 14px; text-decoration: none; }
+        .nav a:hover, .nav a.active { background: #fff1e6; color: #f97316; }
+        .main { flex: 1; min-width: 0; padding: 30px; } .header { margin-bottom: 22px; }
+        h1 { margin: 0 0 8px; font-size: 25px; } .header p { margin: 0; color: #777; font-size: 14px; }
+        .notice { margin-bottom: 18px; padding: 12px; border-radius: 7px; background: #fff7ed; color: #9a3412; font-size: 13px; }
+        .fetch-form { margin-bottom: 20px; } .fetch-button { border: 0; padding: 11px 16px; border-radius: 6px; background: #0050aa; color: white; cursor: pointer; font-weight: bold; }
+        .offers-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+        .offer-card { display: flex; min-height: 220px; flex-direction: column; justify-content: space-between; padding: 18px; border: 1px solid #e5e7eb; border-top: 4px solid #0050aa; border-radius: 10px; background: white; }
+        .offer-card img { width: 100%; height: 125px; margin-bottom: 12px; object-fit: contain; }
+        .offer-card h2 { margin: 0 0 6px; font-size: 16px; }
+        .brand, .validity { margin: 0 0 6px; color: #777; font-size: 12px; }
+        .price { margin: 0 0 12px; color: #0050aa; font-size: 20px; font-weight: bold; }
+        .discount { display: inline-block; align-self: flex-start; margin-bottom: 12px; padding: 5px 8px; border-radius: 5px; background: #fff1e6; color: #c2410c; font-size: 14px; font-weight: bold; }
+        .offer-card p { margin: 0 0 16px; color: #444; font-size: 13px; line-height: 1.5; }
+        .offer-card a, .source a { color: #0050aa; font-size: 13px; font-weight: bold; text-decoration: none; }
+        .empty { padding: 36px; border: 1px solid #e5e7eb; border-radius: 10px; background: white; color: #666; text-align: center; }
+        .source { margin-top: 22px; color: #777; font-size: 12px; line-height: 1.5; }
+        @media (max-width: 1050px) { .offers-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 700px) { .layout { flex-direction: column; } .sidebar { width: 100%; padding: 15px; border-right: 0; border-bottom: 1px solid #eee; } .logo { margin-bottom: 15px; } .nav { display: flex; flex-wrap: wrap; gap: 5px; } .nav a { margin: 0; padding: 9px; } .main { padding: 20px 15px; } .offers-grid { grid-template-columns: 1fr; } }
+    </style>
+    <link rel="icon" type="image/png" href="/static/inventory/favicon.png?v=6">
+</head>
+<body>
+    <div class="layout">
+        <aside class="sidebar">
+            <div class="logo">Grocer<span>ly</span></div>
+            <nav class="nav">
+                <a href="{% url 'public_home' %}">Home</a>
+                <a href="{% url 'dashboard' %}">⌂ Dashboard</a>
+                <a href="{% url 'inventory_list' %}">▦ All Inventory</a>
+                <a href="{% url 'shopping_list' %}">☷ Grocery Catalogue</a>
+                <a href="{% url 'my_shopping_list' %}">☷ Shopping List</a>
+                <a href="{% url 'expense_calculator' %}">💷 Expense Calculator</a>
+                <a href="{% url 'compare_prices' %}">🔎 Compare</a>
+                <a href="{% url 'lidl_offers' %}" class="active">🔥 Lidl Offers</a>
+                <a href="{% url 'medicine_finder' %}">💊 Medicine Finder</a>
+                <a href="{% url 'logout' %}">Log out</a>
+            </nav>
+        </aside>
+        <main class="main">
+            <header class="header"><h1>Lidl Weekly Offers</h1><p>Fetch current public weekly offers for {{ store_name }}.</p></header>
+            <form method="POST" class="fetch-form">{% csrf_token %}<button class="fetch-button" type="submit" name="fetch_offers" value="1">Fetch today’s offers</button></form>
+            {% if lookup_error %}<p class="notice">{{ lookup_error }}</p>{% elif offers %}
+            <section class="offers-grid">
+                {% for offer in offers %}<article class="offer-card"><div>{% if offer.image %}<img src="{{ offer.image }}" alt="{{ offer.name }}">{% endif %}{% if offer.discount %}<span class="discount">{{ offer.discount }}</span>{% endif %}<h2>{{ offer.name }}</h2>{% if offer.brand %}<p class="brand">{{ offer.brand }}</p>{% endif %}<p class="price">€{{ offer.price|floatformat:2 }}{% if offer.unit %} <small>{{ offer.unit }}</small>{% endif %}</p>{% if offer.start_date or offer.end_date %}<p class="validity">Valid {{ offer.start_date|slice:':10' }}{% if offer.end_date %} – {{ offer.end_date|slice:':10' }}{% endif %}</p>{% endif %}</div><a href="{{ offer.url }}" target="_blank" rel="noopener">View offer on Lidl.ie</a></article>{% endfor %}
+            </section>
+            {% elif offers_fetched %}<div class="empty">Lidl Ireland returned no public weekly offers at this time. Please try again later.</div>{% else %}<div class="empty">Click Fetch today’s offers to load Lidl Ireland’s current public weekly offers.</div>{% endif %}
+            <p class="source">Offers are fetched only when requested from Lidl Ireland’s public Special Offers page. Any percentage badge is shown only when Lidl explicitly publishes it. Offer terms, availability, and stock may vary at the Saggart store. <a href="{{ source_url }}" target="_blank" rel="noopener">View Lidl’s official offers</a>.</p>
+        </main>
+    </div>
+</body>
+</html>

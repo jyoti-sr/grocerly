@@ -75,6 +75,7 @@ SHOPPING_UNIT_CHOICES = [
 DESI_GROCERY_CATALOGUE_URL = "https://desigrocery.ie/category/all?location=2"
 DESI_GROCERY_PRODUCTS_URL = "https://api.desigrocery.ie/api/store/products/?location=2"
 ASIAN_GROCERY_STORE_URL = "https://asiangrocery.store.link/"
+LIDL_IRELAND_OFFERS_URL = "https://www.lidl.ie/c/c1048"
 
 # Ireland-only retailers. Delivery policies change often, so an unknown
 # threshold is deliberately shown as "Check retailer" instead of guessed.
@@ -507,6 +508,91 @@ def _find_asian_grocery_prices(product_name):
         (product for product in _get_asian_grocery_catalogue() if _product_matches_search(product["name"], product_name)),
         key=lambda item: item["name"],
     )[:30]
+
+
+def _get_lidl_saggart_weekly_offers(force_refresh=False):
+    """Read publicly embedded Lidl Ireland weekly-offer product data."""
+    cache_key = "lidl-ireland-saggart-weekly-offers-v2"
+    if not force_refresh:
+        cached_offers = cache.get(cache_key)
+        if cached_offers is not None:
+            return cached_offers
+
+    page_html = _fetch_public_page(LIDL_IRELAND_OFFERS_URL)
+    offers = []
+    seen_urls = set()
+    payloads = (
+        (page_html, "&quot;"),
+        (unescape(page_html).replace(r'\"', '"'), '"'),
+    )
+    for payload, quote in payloads:
+        product_url_pattern = re.compile(
+            rf'{re.escape(quote)}canonicalUrl{re.escape(quote)}:{re.escape(quote)}(?P<url>.*?){re.escape(quote)}',
+            re.IGNORECASE,
+        )
+        for match in product_url_pattern.finditer(payload):
+            card_start = payload.rfind(
+                f"{quote}variants{quote}", max(0, match.start() - 12000), match.start()
+            )
+            if card_start == -1:
+                continue
+            card = payload[card_start:match.end() + 800]
+            titles = re.findall(
+                rf'{re.escape(quote)}fullTitle{re.escape(quote)}:{re.escape(quote)}(.*?){re.escape(quote)}',
+                card,
+                re.IGNORECASE,
+            )
+            product_url = unescape(match.group("url")).strip()
+            title = unescape(titles[-1]).strip() if titles else ""
+            if not title or not product_url or product_url in seen_urls:
+                continue
+            prices = re.findall(
+                rf'{re.escape(quote)}price{re.escape(quote)}:(\d+(?:\.\d{{1,2}})?)',
+                card,
+                re.IGNORECASE,
+            )
+            if not prices:
+                continue
+            product_text = unescape(card)
+            discount_match = re.search(r"(?:[2-9]\d|100)\s*%\s*(?:off|discount)", product_text, re.IGNORECASE)
+            brands = re.findall(
+                rf'{re.escape(quote)}brand{re.escape(quote)}:\{{.*?{re.escape(quote)}name{re.escape(quote)}:{re.escape(quote)}(.*?){re.escape(quote)}',
+                card, re.IGNORECASE,
+            )
+            packaging = re.findall(
+                rf'{re.escape(quote)}packaging{re.escape(quote)}:\{{{re.escape(quote)}text{re.escape(quote)}:{re.escape(quote)}(.*?){re.escape(quote)}',
+                card, re.IGNORECASE,
+            )
+            images = re.findall(
+                rf'{re.escape(quote)}image{re.escape(quote)}:{re.escape(quote)}(.*?){re.escape(quote)}',
+                card, re.IGNORECASE,
+            )
+            start_dates = re.findall(
+                rf'{re.escape(quote)}startDate{re.escape(quote)}:{re.escape(quote)}(.*?){re.escape(quote)}',
+                card, re.IGNORECASE,
+            )
+            end_dates = re.findall(
+                rf'{re.escape(quote)}endDate{re.escape(quote)}:{re.escape(quote)}(.*?){re.escape(quote)}',
+                card, re.IGNORECASE,
+            )
+            offers.append(
+                {
+                    "name": title,
+                    "brand": unescape(brands[-1]) if brands else "",
+                    "price": _decimal_price(prices[-1]),
+                    "unit": unescape(packaging[-1]) if packaging else "",
+                    "start_date": start_dates[-1] if start_dates else "",
+                    "end_date": end_dates[-1] if end_dates else "",
+                    "discount": discount_match.group(0).upper() if discount_match else "",
+                    "image": unescape(images[-1]) if images else "",
+                    "url": urljoin(LIDL_IRELAND_OFFERS_URL, product_url),
+                }
+            )
+            seen_urls.add(product_url)
+
+    offers.sort(key=lambda offer: (not bool(offer["discount"]), offer["name"].casefold()))
+    cache.set(cache_key, offers[:100], 1800)
+    return offers[:100]
 
 
 def _comparison_key(match):
@@ -1665,6 +1751,33 @@ def compare_prices(request):
             "lookup_error": lookup_error,
             "source_url": DESI_GROCERY_CATALOGUE_URL,
             "asian_grocery_url": ASIAN_GROCERY_STORE_URL,
+        },
+    )
+
+
+@login_required
+def lidl_offers(request):
+    offers = None
+    lookup_error = ""
+    if request.method == "POST" and "fetch_offers" in request.POST:
+        try:
+            offers = _get_lidl_saggart_weekly_offers(force_refresh=True)
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError) as error:
+            logger.warning("Lidl Ireland offers lookup failed: %s", error)
+            lookup_error = "Lidl Ireland offers are unavailable right now. Please try again shortly."
+        except Exception:
+            logger.exception("Unexpected Lidl Ireland offers lookup failure")
+            lookup_error = "Lidl Ireland offers could not be loaded right now."
+
+    return render(
+        request,
+        "inventory/lidl_offers.html",
+        {
+            "offers": offers,
+            "lookup_error": lookup_error,
+            "store_name": "Lidl Dublin Saggart",
+            "source_url": LIDL_IRELAND_OFFERS_URL,
+            "offers_fetched": offers is not None,
         },
     )
 
